@@ -3,24 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>DigiPi Kiosk Clock</title>
-    <!-- Load Orbitron for a futuristic, digital readout look -->
-    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+    <title>DigiPi Kiosk Clock - Minimalist Edition</title>
+    <!-- Clean, geometric sans-serif font (Inter) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;400;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --primary-glow: #0ff;
-            --primary-glow-dim: rgba(0, 255, 255, 0.3);
-            --bg-color: #050505;
-            --text-main: #ffffff;
-            --text-secondary: #b0e0e6;
+            /* Elegant, slow-moving pastel gradient palette */
+            --color-1: #2a2a72;
+            --color-2: #009ffd;
+            --color-3: #ffb75e;
+            --color-4: #ed8f03;
         }
 
-        /* Reset & Kiosk Optimizations */
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            /* Disable text selection and callouts for touch screen */
+            /* Disable touch selection */
             user-select: none;
             -webkit-user-select: none;
             -webkit-touch-callout: none;
@@ -29,348 +28,149 @@
         body, html {
             width: 100%;
             height: 100%;
-            overflow: hidden; /* No scrollbars */
-            background-color: var(--bg-color);
-            font-family: 'Orbitron', sans-serif;
-            color: var(--text-main);
+            overflow: hidden;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: white;
             cursor: default;
+            /* Fluid animated gradient background */
+            background: linear-gradient(-45deg, var(--color-1), var(--color-2), var(--color-3), var(--color-4));
+            background-size: 400% 400%;
+            animation: gradientBG 20s ease infinite;
         }
 
-        /* --- Wallpaper Carousel --- */
-        #wallpaper-container {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 1;
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
         }
 
-        .wallpaper {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            opacity: 0;
-            transition: opacity 2s ease-in-out; /* Smooth crossfade */
-            background-color: var(--bg-color); /* Fallback */
-        }
-
-        .wallpaper.active {
-            opacity: 1;
-        }
-
-        /* Overlay for contrast and cyberpunk aesthetic */
+        /* Subtle dark vignette to keep text readable regardless of background colors */
         #vignette {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
-            background: radial-gradient(circle at center, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.85) 100%);
-            z-index: 2;
+            background: radial-gradient(circle at center, rgba(0,0,0,0) 0%, rgba(0,0,0,0.5) 100%);
+            z-index: 1;
         }
 
-        /* Matrix Rain Canvas */
-        #matrix-canvas {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 2; /* Same layer as vignette, behind UI */
-            opacity: 0.15; /* Subtle blend with wallpaper */
-            pointer-events: none; /* Let clicks pass through */
-        }
-
-        /* --- Main UI Layer --- */
         #ui-layer {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
-            z-index: 3;
+            z-index: 2;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
+            /* Subtle glassmorphism effect on the whole UI wrapper */
+            backdrop-filter: blur(2px);
         }
 
-        /* Clock and Date Readout */
         #time-container {
             text-align: center;
-            /* Offset slightly up to balance with bottom controls */
-            transform: translateY(-20px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
         }
 
         #clock {
-            /* Large digital readout */
-            font-size: 6.5rem;
-            font-weight: 700;
-            letter-spacing: 4px;
-            /* Crisp cyan text glow */
-            text-shadow: 0 0 10px var(--primary-glow-dim), 0 0 25px var(--primary-glow);
+            font-size: 8.5rem;
+            font-weight: 200; /* Ultra thin, elegant font weight */
+            letter-spacing: -2px;
             line-height: 1;
-            margin-bottom: 5px;
+            /* Soft shadow for depth */
+            text-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            margin-bottom: 10px;
         }
 
         #date {
-            font-size: 1.4rem;
-            font-weight: 400;
-            letter-spacing: 3px;
-            color: var(--text-secondary);
-            text-shadow: 0 0 8px var(--primary-glow-dim);
-            text-transform: uppercase;
-        }
-
-        /* --- Extensibility Placeholder (Glassmorphism/Neon IoT Controls) --- */
-        #controls-placeholder {
-            position: absolute;
-            bottom: 30px;
-            display: flex;
-            gap: 25px;
-        }
-
-        .control-btn {
-            width: 65px;
-            height: 65px;
-            border-radius: 16px;
-            background: rgba(255, 255, 255, 0.03);
-            /* Glassmorphism blur */
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(0, 255, 255, 0.15);
-            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.4), inset 0 0 15px rgba(0, 255, 255, 0.05);
-            display: flex;
-            justify-content: center;
-            align-items: center;
             font-size: 1.8rem;
-            color: var(--primary-glow);
-            transition: all 0.2s ease;
+            font-weight: 400;
+            letter-spacing: 1px;
+            opacity: 0.9;
+            text-shadow: 0 4px 15px rgba(0,0,0,0.2);
         }
 
-        .control-btn:active {
-            /* Active tactile feedback */
-            transform: scale(0.92);
-            background: rgba(0, 255, 255, 0.15);
-            box-shadow: 0 0 20px var(--primary-glow-dim);
-            border-color: var(--primary-glow);
-        }
-
-        /* Placeholder Icons (Emojis for standalone simplicity) */
-        .control-btn:nth-child(1)::before { content: '⚡'; }
-        .control-btn:nth-child(2)::before { content: '❄️'; filter: hue-rotate(180deg); } /* Just a visual tweak */
-        .control-btn:nth-child(3)::before { content: '💡'; }
     </style>
 </head>
 <body>
-    <!-- Background Layer -->
-    <div id="wallpaper-container">
-        <img class="wallpaper active" id="bg-1" src="" alt="">
-        <img class="wallpaper" id="bg-2" src="" alt="">
-    </div>
     
-    <!-- Contrast Overlay -->
     <div id="vignette"></div>
-    
-    <!-- Matrix Rain Animation Layer -->
-    <canvas id="matrix-canvas"></canvas>
 
-    <!-- UI Layer -->
     <div id="ui-layer">
         <div id="time-container">
-            <div id="clock">00:00:00</div>
-            <div id="date">LOADING...</div>
-        </div>
-
-        <div id="controls-placeholder">
-            <!-- Modular touch controls placeholder -->
-            <div class="control-btn" id="btn-power"></div>
-            <div class="control-btn" id="btn-fan"></div>
-            <div class="control-btn" id="btn-light"></div>
+            <div id="clock">00:00</div>
+            <div id="date">Loading...</div>
         </div>
     </div>
 
     <script>
-        // --- 1. Clock & Date Rendering Logic ---
         const clockElement = document.getElementById('clock');
         const dateElement = document.getElementById('date');
         
-        const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-        const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-        // Uses requestAnimationFrame for lightweight, highly synchronized screen updates
         function updateTime() {
             const now = new Date();
             
-            // Format time HH:MM:SS
-            const h = String(now.getHours()).padStart(2, '0');
+            // Format time (12-hour format for a clean consumer look)
+            let h = now.getHours();
+            const ampm = h >= 12 ? 'PM' : 'AM';
+            h = h % 12;
+            h = h ? h : 12; // the hour '0' should be '12'
             const m = String(now.getMinutes()).padStart(2, '0');
-            const s = String(now.getSeconds()).padStart(2, '0');
             
-            // Optimize DOM writes by only updating if changed (though rAF is generally fast enough, this is safer for Pi)
-            const newTimeStr = `${h}:${m}:${s}`;
+            const newTimeStr = `${h}:${m}`;
             if (clockElement.textContent !== newTimeStr) {
                 clockElement.textContent = newTimeStr;
             }
             
-            // Format date: FRIDAY, AUG 28, 2026
+            // Format date: Friday, August 28
             const dayName = days[now.getDay()];
             const monthName = months[now.getMonth()];
-            const date = String(now.getDate()).padStart(2, '0');
-            const year = now.getFullYear();
+            const date = now.getDate();
             
-            const newDateStr = `${dayName}, ${monthName} ${date}, ${year}`;
+            const newDateStr = `${dayName}, ${monthName} ${date}`;
             if (dateElement.textContent !== newDateStr) {
                 dateElement.textContent = newDateStr;
             }
             
-            requestAnimationFrame(updateTime);
+            // Check less frequently since we don't display seconds
+            setTimeout(() => requestAnimationFrame(updateTime), 1000);
         }
         
-        // Boot clock
-        requestAnimationFrame(updateTime);
+        // Start clock
+        updateTime();
 
-
-        // --- 2. Dynamic Wallpaper Carousel Logic ---
-        const bg1 = document.getElementById('bg-1');
-        const bg2 = document.getElementById('bg-2');
-        let activeBgLayer = 1;
-        const width = 800;
-        const height = 480;
-        const updateIntervalMs = 60000; // 60 seconds
+        // --- Interaction ---
         
-        // Generate a cache-busting Unsplash / Lorem Picsum URL
-        function getWallpaperUrl() {
-            return `https://picsum.photos/${width}/${height}?random=${Date.now()}`;
-        }
-
-        // Initialize first background immediately
-        bg1.src = getWallpaperUrl();
-        
-        function cycleWallpaper() {
-            const nextUrl = getWallpaperUrl();
-            const img = new Image(); // Off-screen image to preload
-            
-            img.onload = () => {
-                if (activeBgLayer === 1) {
-                    bg2.src = nextUrl;
-                    bg2.classList.add('active');
-                    bg1.classList.remove('active');
-                    activeBgLayer = 2;
-                } else {
-                    bg1.src = nextUrl;
-                    bg1.classList.add('active');
-                    bg2.classList.remove('active');
-                    activeBgLayer = 1;
-                }
-            };
-            
-            img.onerror = () => {
-                console.warn('Network error: Failed to fetch new wallpaper. Retaining the current one.');
-                // By doing nothing here, the previous wallpaper stays active gracefully.
-            };
-            
-            img.src = nextUrl;
-        }
-
-        let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
-
-
-        // --- 3. Interaction & Touch Controls ---
-        
-        // Disable Right-Click / Context Menu completely (essential for touch Kiosks)
+        // Disable Right-Click
         document.addEventListener('contextmenu', event => event.preventDefault());
 
-        // Double-tap handler for fullscreen toggle and manual wallpaper skip
+        // Double-tap handler for fullscreen toggle
         let lastTapTimestamp = 0;
         const DOUBLE_TAP_THRESHOLD_MS = 300;
 
         document.body.addEventListener('click', (e) => {
-            // Ignore if clicking on the control buttons directly
-            if(e.target.classList.contains('control-btn')) return;
-
             const now = Date.now();
             const timeSinceLastTap = now - lastTapTimestamp;
             
             if (timeSinceLastTap > 0 && timeSinceLastTap < DOUBLE_TAP_THRESHOLD_MS) {
-                // Double tap fired
-                handleDoubleTap();
-                // e.preventDefault(); // Prevents zooming on some mobile browsers
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(err => {
+                        console.log(`Fullscreen error: ${err.message}`);
+                    });
+                } else if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
             }
             lastTapTimestamp = now;
         });
-
-        function handleDoubleTap() {
-            // 1. Toggle Fullscreen (Requires user gesture, which click provides)
-            if (!document.fullscreenElement) {
-                document.documentElement.requestFullscreen().catch(err => {
-                    console.log(`Fullscreen error: ${err.message}`);
-                });
-            } else if (document.exitFullscreen) {
-                document.exitFullscreen();
-            }
-            
-            // 2. Skip to next wallpaper immediately and reset the interval timer
-            cycleWallpaper();
-            clearInterval(carouselTimer);
-            carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
-        }
-
-        // --- 4. Matrix Digital Rain Animation ---
-        const canvas = document.getElementById('matrix-canvas');
-        const ctx = canvas.getContext('2d');
-
-        // Set canvas size to match screen
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-
-        const katakana = 'アァカサタナハマヤャラワガザダバパイィキシチニヒミリヰギジヂビピウゥクスツヌフムユュルグズブヅプエェケセテネヘメレゲゼデベペオォコソトノホモヨョロゴゾドボポヴッン';
-        const latin = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-        const nums = '0123456789';
-        const alphabet = katakana + latin + nums;
-
-        const fontSize = 16;
-        const columns = canvas.width / fontSize;
-
-        const rainDrops = [];
-        for (let x = 0; x < columns; x++) {
-            rainDrops[x] = 1;
-        }
-
-        const drawMatrix = () => {
-            // Translucent black background creates the fading trail effect
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            // Neon Cyan color for the characters to match the clock
-            ctx.fillStyle = '#0ff';
-            ctx.font = fontSize + 'px monospace';
-
-            for (let i = 0; i < rainDrops.length; i++) {
-                const text = alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-                ctx.fillText(text, i * fontSize, rainDrops[i] * fontSize);
-
-                // Reset drop to top randomly
-                if (rainDrops[i] * fontSize > canvas.height && Math.random() > 0.975) {
-                    rainDrops[i] = 0;
-                }
-                rainDrops[i]++;
-            }
-        };
-
-        // Run animation at ~30fps to conserve Raspberry Pi CPU
-        setInterval(drawMatrix, 33);
-
-        // Handle resize just in case
-        window.addEventListener('resize', () => {
-            canvas.width = window.innerWidth;
-            canvas.height = window.innerHeight;
-        });
-
     </script>
 </body>
 </html>
