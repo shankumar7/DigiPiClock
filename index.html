@@ -25,16 +25,44 @@
             cursor: default;
         }
 
+        /* --- Blurred Wallpaper Carousel --- */
+        #wallpaper-container {
+            position: absolute;
+            top: -20px; /* Overscan to hide blur edges */
+            left: -20px;
+            width: calc(100% + 40px);
+            height: calc(100% + 40px);
+            z-index: 1;
+            filter: blur(15px) brightness(0.4); /* Heavy blur and darken */
+        }
+
+        .wallpaper {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: 0;
+            transition: opacity 2s ease-in-out;
+        }
+
+        .wallpaper.active {
+            opacity: 1;
+        }
+
         #ui-layer {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
+            z-index: 2;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
+            text-shadow: 0 4px 20px rgba(0,0,0,0.8);
         }
 
         #time-container {
@@ -76,6 +104,11 @@
 </head>
 <body>
     
+    <div id="wallpaper-container">
+        <img class="wallpaper active" id="bg-1" src="" alt="">
+        <img class="wallpaper" id="bg-2" src="" alt="">
+    </div>
+
     <div id="ui-layer">
         <div id="time-container">
             <div class="time-row">
@@ -129,6 +162,42 @@
         // Start clock
         updateTime();
 
+        // --- Wallpaper Carousel ---
+        const bg1 = document.getElementById('bg-1');
+        const bg2 = document.getElementById('bg-2');
+        let activeBgLayer = 1;
+        const width = 800;
+        const height = 480;
+        const updateIntervalMs = 60000;
+        
+        function getWallpaperUrl() {
+            return `https://picsum.photos/${width}/${height}?random=${Date.now()}`;
+        }
+
+        bg1.src = getWallpaperUrl();
+        
+        function cycleWallpaper() {
+            const nextUrl = getWallpaperUrl();
+            const img = new Image();
+            
+            img.onload = () => {
+                if (activeBgLayer === 1) {
+                    bg2.src = nextUrl;
+                    bg2.classList.add('active');
+                    bg1.classList.remove('active');
+                    activeBgLayer = 2;
+                } else {
+                    bg1.src = nextUrl;
+                    bg1.classList.add('active');
+                    bg2.classList.remove('active');
+                    activeBgLayer = 1;
+                }
+            };
+            img.src = nextUrl;
+        }
+
+        let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
+
         // --- Interaction ---
         document.addEventListener('contextmenu', event => event.preventDefault());
 
@@ -142,6 +211,9 @@
                 } else if (document.exitFullscreen) {
                     document.exitFullscreen();
                 }
+                cycleWallpaper();
+                clearInterval(carouselTimer);
+                carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
             }
             lastTapTimestamp = now;
         });
