@@ -3,8 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>DigiPi Kiosk Clock - OLED Edition</title>
+    <title>DigiPi Kiosk Clock - Clean Edition</title>
+    <!-- Include Inter font and Material Symbols -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
     <style>
         * {
             box-sizing: border-box;
@@ -19,21 +21,21 @@
             width: 100%;
             height: 100%;
             overflow: hidden;
-            background-color: #000000; /* Pure black for OLED */
+            background-color: #000000;
             font-family: 'Inter', -apple-system, sans-serif;
-            color: #ffffff; /* Crisp white */
+            color: #ffffff;
             cursor: default;
         }
 
         /* --- Blurred Wallpaper Carousel --- */
         #wallpaper-container {
             position: absolute;
-            top: -20px; /* Overscan to hide blur edges */
+            top: -20px;
             left: -20px;
             width: calc(100% + 40px);
             height: calc(100% + 40px);
             z-index: 1;
-            filter: blur(15px) brightness(0.4); /* Heavy blur and darken */
+            filter: blur(15px) brightness(0.3);
         }
 
         .wallpaper {
@@ -60,9 +62,9 @@
             z-index: 2;
             display: flex;
             flex-direction: column;
-            justify-content: center;
+            justify-content: space-between;
             align-items: center;
-            text-shadow: 0 4px 20px rgba(0,0,0,0.8);
+            padding: 40px 20px;
         }
 
         #time-container {
@@ -70,6 +72,8 @@
             display: flex;
             flex-direction: column;
             align-items: center;
+            flex-grow: 1;
+            justify-content: center;
         }
 
         .time-row {
@@ -81,9 +85,16 @@
 
         #clock {
             font-size: 9rem;
-            font-weight: 300;
+            font-weight: 600;
             letter-spacing: -3px;
             line-height: 1;
+        }
+
+        #seconds {
+            font-size: 3.5rem;
+            font-weight: 300;
+            margin-left: 10px;
+            opacity: 0.8;
         }
 
         #ampm {
@@ -97,8 +108,45 @@
             font-size: 1.8rem;
             font-weight: 400;
             letter-spacing: 2px;
-            opacity: 0.5;
+            opacity: 0.7;
             text-transform: uppercase;
+        }
+
+        /* --- Remote Controls --- */
+        #controls-panel {
+            display: flex;
+            gap: 25px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            padding: 20px 40px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            margin-bottom: 20px;
+        }
+
+        .control-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #ffffff;
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .control-btn .material-symbols-outlined {
+            font-size: 36px;
+        }
+
+        .control-btn:active {
+            transform: scale(0.9);
+            background: rgba(255, 255, 255, 0.25);
         }
     </style>
 </head>
@@ -113,14 +161,31 @@
         <div id="time-container">
             <div class="time-row">
                 <div id="clock">00:00</div>
+                <div id="seconds">00</div>
                 <div id="ampm">AM</div>
             </div>
             <div id="date">Loading...</div>
+        </div>
+
+        <div id="controls-panel">
+            <div class="control-btn" id="btn-vol-down" onclick="sendCommand('volume_down')">
+                <span class="material-symbols-outlined">volume_down</span>
+            </div>
+            <div class="control-btn" id="btn-play" onclick="sendCommand('play')">
+                <span class="material-symbols-outlined">play_arrow</span>
+            </div>
+            <div class="control-btn" id="btn-pause" onclick="sendCommand('pause')">
+                <span class="material-symbols-outlined">pause</span>
+            </div>
+            <div class="control-btn" id="btn-vol-up" onclick="sendCommand('volume_up')">
+                <span class="material-symbols-outlined">volume_up</span>
+            </div>
         </div>
     </div>
 
     <script>
         const clockElement = document.getElementById('clock');
+        const secondsElement = document.getElementById('seconds');
         const ampmElement = document.getElementById('ampm');
         const dateElement = document.getElementById('date');
         
@@ -130,16 +195,20 @@
         function updateTime() {
             const now = new Date();
             
-            // Format time (True 12-hour format)
+            // Format time
             let h = now.getHours();
             const ampm = h >= 12 ? 'PM' : 'AM';
             h = h % 12;
-            h = h ? h : 12; // the hour '0' should be '12'
+            h = h ? h : 12;
             const m = String(now.getMinutes()).padStart(2, '0');
+            const s = String(now.getSeconds()).padStart(2, '0');
             
             const newTimeStr = `${h}:${m}`;
             if (clockElement.textContent !== newTimeStr) {
                 clockElement.textContent = newTimeStr;
+            }
+            if (secondsElement.textContent !== s) {
+                secondsElement.textContent = s;
             }
             if (ampmElement.textContent !== ampm) {
                 ampmElement.textContent = ampm;
@@ -156,10 +225,9 @@
                 dateElement.textContent = newDateStr;
             }
             
-            setTimeout(() => requestAnimationFrame(updateTime), 1000);
+            setTimeout(() => requestAnimationFrame(updateTime), 1000); // 1s tick since we have seconds
         }
         
-        // Start clock
         updateTime();
 
         // --- Wallpaper Carousel ---
@@ -198,12 +266,48 @@
 
         let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
 
+        // --- Remote Control Logic ---
+        
+        // CONFIGURATION: Set the IP address and Port of your other Raspberry Pi here.
+        // Example: 'http://192.168.1.100:5000'
+        const OTHER_PI_URL = 'http://sunny-ubuntu.local:5000';
+
+        async function sendCommand(command) {
+            console.log(`Sending command: ${command}`);
+            
+            // Map our UI commands to the API endpoints on the other Pi
+            // Adjust these paths based on how your other Pi's API is set up.
+            let endpoint = '';
+            if (command === 'volume_up') endpoint = '/volup';
+            else if (command === 'volume_down') endpoint = '/voldown';
+            else if (command === 'play') endpoint = '/play';
+            else if (command === 'pause') endpoint = '/pause';
+
+            if (!endpoint) return;
+
+            const url = `${OTHER_PI_URL}${endpoint}`;
+            
+            try {
+                const response = await fetch(url, { method: 'GET' }).catch(err => {
+                    console.warn(`Fetch error (expected if testing without the other Pi): ${err}`);
+                });
+                
+                if (response && response.ok) {
+                    console.log(`Command ${command} sent successfully.`);
+                }
+            } catch (error) {
+                console.error(`Failed to send command ${command}:`, error);
+            }
+        }
+
         // --- Interaction ---
         document.addEventListener('contextmenu', event => event.preventDefault());
 
-        // Double-tap handler for fullscreen toggle
         let lastTapTimestamp = 0;
         document.body.addEventListener('click', (e) => {
+            // Ignore double-tap fullscreen toggle if clicking on controls
+            if (e.target.closest('#controls-panel')) return;
+
             const now = Date.now();
             if (now - lastTapTimestamp > 0 && now - lastTapTimestamp < 300) {
                 if (!document.fullscreenElement) {
