@@ -3,184 +3,124 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>DigiPi Kiosk Clock - Clean Edition</title>
-    <!-- Include Inter font and Material Symbols -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
+    <title>DigiPi Clock</title>
+    <link rel="icon" href="data:,">
     <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            user-select: none;
-            -webkit-user-select: none;
-            -webkit-touch-callout: none;
+        :root {
+            --ink: #f6f5f1; --soft: #c9ccd1; --panel: rgba(10, 13, 17, 0.84); --track: rgba(246, 245, 241, 0.18);
+            --ok: #5fe0a0; --warn: #ffc54d; --bad: #ff7a70; --edge: 28px;
         }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none;
+            -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+            touch-action: none; /* gestures are handled below; no browser zoom, scroll or back-swipe */ }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #0a0d11; color: var(--ink);
+            font-family: Inter, -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
 
-        body, html {
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            background-color: #000000;
-            font-family: 'Inter', -apple-system, sans-serif;
-            color: #ffffff;
-            cursor: default;
-        }
+        /* Wallpaper: shown sharp. A flat scrim keeps text readable and costs far less than blur on a fanless Pi. */
+        #wallpaper-container { position: fixed; inset: 0; }
+        .wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2s ease; }
+        .wallpaper.active { opacity: 1; }
+        .wallpaper:not([src]), .wallpaper[src=""] { visibility: hidden; }
+        #scrim { position: fixed; inset: 0; transition: background-color .2s;
+            background: linear-gradient(rgba(6, 8, 11, .5), rgba(6, 8, 11, 0) 45%) rgba(6, 8, 11, .42); }
+        body.detail #scrim { background-color: rgba(6, 8, 11, .8); }
 
-        /* --- Blurred Wallpaper Carousel --- */
-        #wallpaper-container {
-            position: absolute;
-            top: -20px;
-            left: -20px;
-            width: calc(100% + 40px);
-            height: calc(100% + 40px);
-            z-index: 1;
-            filter: blur(15px) brightness(0.3);
-        }
+        #ui-layer { position: relative; height: 100%; display: flex; flex-direction: column; }
+        header { display: flex; align-items: center; justify-content: space-between; padding: 14px var(--edge) 0; height: 66px; flex: none; }
+        #date { font-size: 1.5rem; font-weight: 500; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
+        nav { display: flex; background: var(--panel); border-radius: 26px; padding: 3px; }
+        nav button { font: 500 1rem Inter, sans-serif; color: var(--soft); background: none; border: 0; border-radius: 23px;
+            height: 46px; padding: 0 18px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
+        nav button.on { background: var(--ink); color: #0a0d11; }
+        nav button:hover:not(.on) { color: var(--ink); }
+        nav button:active { transform: scale(.95); }
+        nav button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
 
-        .wallpaper {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            opacity: 0;
-            transition: opacity 2s ease-in-out;
-        }
+        main { flex: 1; min-height: 0; position: relative; }
+        .view { position: absolute; inset: 0; display: none; flex-direction: column; }
+        .view.on { display: flex; animation: arrive .22s cubic-bezier(.16, 1, .3, 1); }
+        @keyframes arrive { from { opacity: .2; transform: translateX(var(--from, 24px)); } }
+        @media (prefers-reduced-motion: reduce) { .view.on { animation: none; } .wallpaper { transition: none; } }
 
-        .wallpaper.active {
-            opacity: 1;
-        }
+        /* Clock */
+        #time-row { flex: 1; display: flex; align-items: center; justify-content: center; gap: 18px;
+            font-family: 'URW Gothic', 'Century Gothic', Futura, sans-serif; text-shadow: 0 4px 28px rgba(0, 0, 0, .55); }
+        #clock { font-size: 220px; font-weight: 600; line-height: 1; letter-spacing: -6px; }
+        #side { display: flex; flex-direction: column; gap: 4px; line-height: 1; }
+        #seconds { font-size: 68px; color: var(--soft); }
+        #ampm { font-size: 48px; font-weight: 600; }
+        .bar { position: relative; height: 8px; border-radius: 4px; background: var(--track); margin-top: 6px; overflow: hidden; }
+        .bar i { position: absolute; inset: 0 auto 0 0; background: currentColor; border-radius: 4px; }
+        .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+        .dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; flex: none; }
 
-        #ui-layer {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 2;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            align-items: center;
-            padding: 40px 20px;
-        }
+        /* Storage */
+        #drives { flex: 1; display: grid; grid-template-rows: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 20px; }
+        .drive { background: var(--panel); border-radius: 14px; padding: 16px 22px; display: flex; flex-direction: column; justify-content: center; }
+        .row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; white-space: nowrap; }
+        .drive h2 { font-size: 1.75rem; font-weight: 700; }
+        .state { display: inline-flex; align-items: center; gap: 8px; font-size: 1.05rem; font-weight: 600; margin-left: 14px; }
+        .free { font-size: 2.4rem; font-weight: 600; } .free small { font-size: 1.05rem; font-weight: 500; color: var(--soft); }
+        .drive .bar { height: 18px; border-radius: 9px; margin: 12px 0 10px; flex: none; }
+        .drive .bar i { border-radius: 9px; }
+        .meta { font-size: 1rem; color: var(--soft); }
+        .help { font-size: 1.15rem; margin-top: 10px; color: var(--soft); }
 
-        #time-container {
-            text-align: center;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            flex-grow: 1;
-            justify-content: center;
-        }
-
-        .time-row {
-            display: flex;
-            align-items: baseline;
-            justify-content: center;
-            margin-bottom: 5px;
-        }
-
-        #clock {
-            font-size: 9rem;
-            font-weight: 600;
-            letter-spacing: -3px;
-            line-height: 1;
-        }
-
-        #seconds {
-            font-size: 3.5rem;
-            font-weight: 300;
-            margin-left: 10px;
-            opacity: 0.8;
-        }
-
-        #ampm {
-            font-size: 3rem;
-            font-weight: 400;
-            margin-left: 15px;
-            opacity: 0.6;
-        }
-
-        #date {
-            font-size: 1.8rem;
-            font-weight: 400;
-            letter-spacing: 2px;
-            opacity: 0.7;
-            text-transform: uppercase;
-        }
-
-        /* --- Remote Controls --- */
-        #controls-panel {
-            display: flex;
-            gap: 25px;
-            background: rgba(255, 255, 255, 0.1);
-            backdrop-filter: blur(15px);
-            -webkit-backdrop-filter: blur(15px);
-            padding: 20px 40px;
-            border-radius: 20px;
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-            margin-bottom: 20px;
-        }
-
-        .control-btn {
-            background: rgba(255, 255, 255, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            color: #ffffff;
-            width: 70px;
-            height: 70px;
-            border-radius: 50%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .control-btn .material-symbols-outlined {
-            font-size: 36px;
-        }
-
-        .control-btn:active {
-            transform: scale(0.9);
-            background: rgba(255, 255, 255, 0.25);
-        }
+        /* System */
+        #system { flex: 1; display: grid; grid-template-columns: 300px 1fr; gap: 14px; padding: 16px var(--edge) 12px; min-height: 0; }
+        #heat, #facts { background: var(--panel); border-radius: 14px; }
+        #heat { padding: 18px 22px; display: flex; flex-direction: column; justify-content: center; }
+        #heat h2, #facts dt { font-size: 1rem; font-weight: 500; color: var(--soft); }
+        #heat .big { font: 600 96px/1.1 'URW Gothic', 'Century Gothic', Futura, sans-serif; }
+        #heat .bar { height: 14px; border-radius: 7px; margin: 12px 0 6px; }
+        #heat .scale { display: flex; justify-content: space-between; font-size: .85rem; color: var(--soft); }
+        #heat .power { margin-top: 18px; font-size: 1.15rem; font-weight: 600; }
+        #facts { padding: 6px 22px; display: flex; flex-direction: column; }
+        #facts > div { flex: 1; display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 12px; }
+        #facts > div + div { border-top: 1px solid var(--track); }
+        #facts dd { font-size: 1.15rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
+        #facts dd .bar { flex: 1; margin: 0; }
+        #facts dd span { font-weight: 500; }
+        #services { display: flex; justify-content: space-between; background: var(--panel); margin: 0 var(--edge) 20px; border-radius: 14px; padding: 14px 22px; min-height: 50px; }
+        #services span { display: flex; align-items: center; gap: 9px; font-size: 1.05rem; font-weight: 600; }
+        #services b { font-weight: 500; color: var(--ink); }
+        #stale { position: fixed; left: var(--edge); right: var(--edge); bottom: 12px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; text-shadow: 0 1px 6px #000; }
     </style>
 </head>
 <body>
-    
+
     <div id="wallpaper-container">
-        <img class="wallpaper active" id="bg-1" src="" alt="">
-        <img class="wallpaper" id="bg-2" src="" alt="">
+        <img class="wallpaper active" id="bg-1" alt="">
+        <img class="wallpaper" id="bg-2" alt="">
     </div>
+    <div id="scrim"></div>
 
     <div id="ui-layer">
-        <div id="time-container">
-            <div class="time-row">
-                <div id="clock">00:00</div>
-                <div id="seconds">00</div>
-                <div id="ampm">AM</div>
-            </div>
+        <header>
             <div id="date">Loading...</div>
-        </div>
+            <nav aria-label="Views">
+                <button data-view="clock" class="on" aria-current="page">Clock</button>
+                <button data-view="storage">Storage</button>
+                <button data-view="system">System</button>
+            </nav>
+        </header>
 
-        <div id="controls-panel">
-            <div class="control-btn" id="btn-vol-down" onclick="sendCommand('volume_down')">
-                <span class="material-symbols-outlined">volume_down</span>
-            </div>
-            <div class="control-btn" id="btn-play" onclick="sendCommand('play')">
-                <span class="material-symbols-outlined">play_arrow</span>
-            </div>
-            <div class="control-btn" id="btn-pause" onclick="sendCommand('pause')">
-                <span class="material-symbols-outlined">pause</span>
-            </div>
-            <div class="control-btn" id="btn-vol-up" onclick="sendCommand('volume_up')">
-                <span class="material-symbols-outlined">volume_up</span>
-            </div>
-        </div>
+        <main>
+            <section class="view on" id="view-clock" aria-label="Clock">
+                <div id="time-row">
+                    <div id="clock">00:00</div>
+                    <div id="side"><div id="ampm">AM</div><div id="seconds">00</div></div>
+                </div>
+            </section>
+
+            <section class="view" id="view-storage" aria-label="Storage"><div id="drives"></div></section>
+
+            <section class="view" id="view-system" aria-label="System">
+                <div id="system"><div id="heat"></div><dl id="facts"></dl></div>
+                <div id="services"></div>
+            </section>
+        </main>
+        <div id="stale" role="status"></div>
     </div>
 
     <script>
@@ -218,14 +158,13 @@
             const dayName = days[now.getDay()];
             const monthName = months[now.getMonth()];
             const date = now.getDate();
-            const year = now.getFullYear();
             
-            const newDateStr = `${dayName}, ${monthName} ${date}, ${year}`;
+            const newDateStr = `${dayName}, ${date} ${monthName}`;
             if (dateElement.textContent !== newDateStr) {
                 dateElement.textContent = newDateStr;
             }
             
-            setTimeout(() => requestAnimationFrame(updateTime), 1000); // 1s tick since we have seconds
+            setTimeout(() => requestAnimationFrame(updateTime), 1000 - now.getMilliseconds()); // tick on the second boundary
         }
         
         updateTime();
@@ -266,47 +205,133 @@
 
         let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
 
-        // --- Remote Control Logic ---
-        
-        // CONFIGURATION: Set the IP address and Port of your other Raspberry Pi here.
-        // Example: 'http://192.168.1.100:5000'
-        const OTHER_PI_URL = 'http://sunny-ubuntu.local:5000';
-
-        async function sendCommand(command) {
-            console.log(`Sending command: ${command}`);
-            
-            // Map our UI commands to the API endpoints on the other Pi
-            // Adjust these paths based on how your other Pi's API is set up.
-            let endpoint = '';
-            if (command === 'volume_up') endpoint = '/volup';
-            else if (command === 'volume_down') endpoint = '/voldown';
-            else if (command === 'play') endpoint = '/play';
-            else if (command === 'pause') endpoint = '/pause';
-
-            if (!endpoint) return;
-
-            const url = `${OTHER_PI_URL}${endpoint}`;
-            
-            try {
-                const response = await fetch(url, { method: 'GET' }).catch(err => {
-                    console.warn(`Fetch error (expected if testing without the other Pi): ${err}`);
-                });
-                
-                if (response && response.ok) {
-                    console.log(`Command ${command} sent successfully.`);
-                }
-            } catch (error) {
-                console.error(`Failed to send command ${command}:`, error);
-            }
+        // --- Views ---
+        const views = ['clock', 'storage', 'system'];
+        let view = 'clock';
+        let backTimer;
+        function showView(name) {
+            // slide in from the side the user is moving towards
+            document.body.style.setProperty('--from', views.indexOf(name) < views.indexOf(view) ? '-24px' : '24px');
+            view = name;
+            document.body.classList.toggle('detail', name !== 'clock');
+            document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === `view-${name}`));
+            document.querySelectorAll('nav button').forEach(b => {
+                b.classList.toggle('on', b.dataset.view === name);
+                b.toggleAttribute('aria-current', b.dataset.view === name);
+            });
+            armReturn();
+            refresh();
         }
+        function armReturn() {
+            clearTimeout(backTimer);
+            if (view !== 'clock') backTimer = setTimeout(() => showView('clock'), 60000); // the clock is the home screen
+        }
+        document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+
+        // --- NAS monitoring (served by monitor.py) ---
+        const $ = id => document.getElementById(id);
+        const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+        const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+
+        function driveState(d) {
+            if (!d.configured) return ['warn', 'Not set up'];
+            if (!d.connected) return ['bad', 'Unplugged'];
+            if (!d.mounted) return ['bad', 'Not mounted'];
+            if (d.readonly) return ['warn', 'Read-only'];
+            if (d.percent >= 90) return ['warn', 'Almost full'];
+            return ['ok', 'Mounted'];
+        }
+        const help = {
+            'Not set up': 'This drive has no mount entry yet. Run the NAS setup script.',
+            'Unplugged': 'Plug the drive back in. It mounts by itself.',
+            'Not mounted': 'The drive is plugged in but could not be mounted. Check it before using it.'
+        };
+        const bar = (percent, level) => `<div class="bar ${level}"><i style="width:${Math.min(100, Math.max(0, percent))}%"></i></div>`;
+        const heatLevel = t => t >= 80 ? 'bad' : t >= 70 ? 'warn' : 'ok';
+        function powerState(t) {
+            if (t === null) return ['warn', 'Power state unknown'];
+            if (t & 0x1) return ['bad', 'Under-voltage now'];
+            if (t & 0x4) return ['bad', 'Throttled now'];
+            if (t & 0x10000) return ['warn', 'Under-voltage since boot'];
+            if (t & 0x40000) return ['warn', 'Throttled since boot'];
+            return ['ok', 'Power OK'];
+        }
+
+        function render(s) {
+            const [powerLevel, power] = powerState(s.throttled);
+            const hot = s.temp === null ? 'warn' : heatLevel(s.temp);
+
+            $('drives').innerHTML = s.drives.map(d => {
+                const [level, text] = driveState(d);
+                const title = `<div><h2 style="display:inline">${d.name}</h2><span class="state ${level}"><i class="dot"></i>${text}</span></div>`;
+                if (!d.mounted) return `<article class="drive">${title}<p class="help">${help[text]}</p></article>`;
+                return `<article class="drive"><div class="row">${title}<div class="free">${size(d.free)} <small>free</small></div></div>
+                    ${bar(d.percent, level)}<div class="row meta"><span>${esc(d.device)} &middot; ${esc(d.fstype)}</span><span>${size(d.used)} of ${size(d.total)} used (${d.percent}%)</span></div></article>`;
+            }).join('');
+
+            $('heat').innerHTML = `<h2>CPU temperature</h2><div class="big ${hot}">${s.temp === null ? '--' : Math.round(s.temp) + '&deg;'}</div>
+                ${bar((s.temp - 30) / 55 * 100, hot)}<div class="scale"><span>30&deg;</span><span>slows down at 80&deg;</span><span>85&deg;</span></div>
+                <div class="power ${powerLevel}">${power}</div>`;
+
+            const fact = (name, body) => `<div><dt>${name}</dt><dd>${body}</dd></div>`;
+            const ram = Math.round(100 * (1 - s.ram_free / s.ram_total));
+            const up = s.uptime;
+            $('facts').innerHTML =
+                fact('CPU', s.cpu === null ? 'Measuring' : `${bar(s.cpu, 'ok')}<span>${Math.round(s.cpu)}%</span>`)
+                + fact('Memory', `${bar(ram, ram >= 90 ? 'warn' : 'ok')}<span>${size(s.ram_free)} free</span>`)
+                + s.network.map(n => fact(n.name, `<span class="${n.up ? 'ok' : 'warn'}">${n.up ? 'Connected' : 'Not connected'}</span><span>${n.ip ? esc(n.ip) : ''}</span>`)).join('')
+                + fact('Internet', `<span class="${s.online === 'full' ? 'ok' : 'warn'}">${s.online === 'full' ? 'Online' : s.online === 'none' ? 'Offline' : 'Limited'}</span>`)
+                + fact('Uptime', `<span>${Math.floor(up / 86400)} d ${Math.floor(up / 3600) % 24} h ${Math.floor(up / 60) % 60} min</span>`);
+
+            $('services').innerHTML = s.services.map(x => `<span class="${x.level}"><i class="dot"></i><b>${x.name}</b>${x.level === 'ok' ? 'Running' : x.state === 'inactive' ? 'Stopped' : x.state === 'NeedsLogin' ? 'Needs sign-in' : esc(x.state)}</span>`).join('');
+        }
+
+        let busy = false, polled = 0;
+        async function refresh() {
+            if (busy) return;
+            busy = true;
+            polled = Date.now();
+            try {
+                const r = await fetch('/api/status', { signal: AbortSignal.timeout(8000) });
+                if (!r.ok) throw new Error(r.status);
+                render(await r.json());
+                $('stale').textContent = '';
+            } catch (e) {
+                ['drives', 'heat', 'facts', 'services'].forEach(id => { $(id).innerHTML = ''; });
+                $('stale').textContent = view === 'clock' ? '' : 'Monitoring unavailable';
+            }
+            busy = false;
+        }
+        refresh();
+        // The clock shows no status, so poll only while a details view is open.
+        setInterval(() => { if (view !== 'clock' && Date.now() - polled >= 4500) refresh(); }, 5000);
 
         // --- Interaction ---
         document.addEventListener('contextmenu', event => event.preventDefault());
+        document.addEventListener('dragstart', event => event.preventDefault());
+
+        // Swipe left/right to change view. Works for touch and for the compositor's mouse emulation.
+        let start = null, swiped = false;
+        document.addEventListener('pointerdown', e => { start = e; swiped = false; });
+        document.addEventListener('pointercancel', () => { start = null; });
+        document.addEventListener('pointerup', e => {
+            if (!start) return;
+            const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
+            start = null;
+            if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) {
+                if (view !== 'clock') armReturn(); // a tap restarts the return-to-clock timer
+                return;
+            }
+            swiped = true;
+            showView(views[(views.indexOf(view) + (dx < 0 ? 1 : views.length - 1)) % views.length]);
+        });
+        // A swipe must not also count as a tap.
+        document.addEventListener('click', e => { if (swiped) { swiped = false; e.stopPropagation(); } }, true);
 
         let lastTapTimestamp = 0;
         document.body.addEventListener('click', (e) => {
-            // Ignore double-tap fullscreen toggle if clicking on controls
-            if (e.target.closest('#controls-panel')) return;
+            // Ignore double-tap fullscreen toggle if clicking on the tabs
+            if (e.target.closest('nav')) return;
 
             const now = Date.now();
             if (now - lastTapTimestamp > 0 && now - lastTapTimestamp < 300) {
