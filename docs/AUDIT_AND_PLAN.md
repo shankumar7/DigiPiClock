@@ -79,3 +79,16 @@ To run, in order (each asks for your sudo password):
 - Interface redesigned: sharp wallpaper (no blur), large time; clock view shows only time and date.
 - Stage 1 done 2026-12-01: USB2 UUID 69130567-7df0-4463-91aa-8f04e099ecc2 at /srv/nas/usb2 (27.5 MB/s write, 106 MB/s read).
 - Google Tasks (view, tick off, undo) and read-only Calendar added.
+
+## NAS tests, 2026-12-01 (from the Mac over SMB, new test files only)
+| Test | Result |
+|---|---|
+| Create folder, upload, rename, download (SHA-256) on USB1 and USB2 | passed |
+| Copy USB1 to USB2 and USB2 to USB1 (SHA-256) | passed |
+| Delete test folders | passed, none left |
+| 1 GB write to USB2 | 200 s (about 5 MB/s over the network) |
+| CPU during it (8 samples) | 53.5 to 56.4 C, `throttled=0x0` |
+| USB1 | one medium read error logged at 22:18, sector 264 (before the partition at 2048). Back up. |
+
+Not yet tested: unplugging each drive, reboot with everything configured, Tailscale from another network.
+Finder reported no permission on one USB1 folder that both the Pi and Mac Terminal can list.
