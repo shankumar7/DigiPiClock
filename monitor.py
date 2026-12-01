@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Local dashboard service: serves index.html and /api/status on 127.0.0.1 only."""
+import json, os, subprocess, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = 8080
+PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html')
+DRIVES = (('USB1', '/srv/nas/usb1'), ('USB2', '/srv/nas/usb2'))
+SERVICES = (('Samba', 'smbd'), ('Avahi', 'avahi-daemon'), ('Tailscale', 'tailscaled'))
+_cpu = None
+
+
+def read(path, default=''):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def table(path):
+    """mountpoint -> fields, for /proc/self/mounts and /etc/fstab."""
+    rows = (line.split() for line in read(path).splitlines() if not line.startswith('#'))
+    return {r[1]: r for r in rows if len(r) >= 4}
+
+
+def drive(name, path, mounts, fstab):
+    entry, mount = fstab.get(path), mounts.get(path)
+    source = entry[0] if entry else ''
+    dev = '/dev/disk/by-uuid/' + source[5:] if source.startswith('UUID=') else ''
+    present = bool(dev) and os.path.exists(dev)
+    info = {'name': name, 'connected': present, 'mounted': False,
+            'configured': bool(entry), 'fstype': entry[2] if entry else None}
+    # Never statvfs an unmounted path: it would report the SD card's space.
+    if not (mount and present):
+        return info
+    try:
+        s = os.statvfs(path)
+    except OSError:
+        return info
+    total, free = s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize
+    used = (s.f_blocks - s.f_bfree) * s.f_frsize
+    disk = os.path.basename(os.path.realpath(mount[0])).rstrip('0123456789')
+    info.update(mounted=True, fstype=mount[2], total=total, used=used, free=free,
+                percent=round(100 * used / (used + free), 1) if used + free else 0,
+                readonly='ro' in mount[3].split(','),
+                device=read(f'/sys/class/block/{disk}/device/model').strip() or disk)
+    return info
+
+
+def cpu_percent():
+    """Usage since the previous call (None on the first)."""
+    global _cpu
+    v = [int(x) for x in read('/proc/stat', 'cpu 0 0 0 0 0').split('\n')[0].split()[1:9]]
+    now, last = (sum(v), v[3] + v[4]), _cpu
+    _cpu = now
+    if not last or now[0] <= last[0]:
+        return None
+    return round(100 * (1 - (now[1] - last[1]) / (now[0] - last[0])), 1)
+
+
+def network():
+    try:
+        links = json.loads(run('ip', '-j', '-4', 'addr') or '[]')
+    except ValueError:
+        links = []
+    ips = {l['ifname']: [a['local'] for a in l.get('addr_info', [])] for l in links}
+    return [{'name': label, 'up': read(f'/sys/class/net/{dev}/operstate').strip() == 'up',
+             'ip': (ips.get(dev) or [None])[0]}
+            for label, dev in (('Ethernet', 'eth0'), ('Wi-Fi', 'wlan0'))]
+
+
+def services():
+    out = []
+    for label, unit in SERVICES:
+        state = run('systemctl', 'is-active', unit) or 'unknown'
+        level = 'ok' if state == 'active' else 'warn' if state in ('activating', 'reloading') else 'bad'
+        if unit == 'tailscaled' and level == 'ok':
+            try:
+                backend = json.loads(run('tailscale', 'status', '--json'))['BackendState']
+            except (ValueError, KeyError):
+                backend = 'unknown'
+            if backend != 'Running':
+                state, level = backend, 'warn'
+        out.append({'name': label, 'state': state, 'level': level})
+    return out
+
+
+def status():
+    mounts, fstab = table('/proc/self/mounts'), table('/etc/fstab')
+    mem = {l.split(':')[0]: int(l.split()[1]) * 1024 for l in read('/proc/meminfo').splitlines()}
+    temp = read('/sys/class/thermal/thermal_zone0/temp').strip()
+    flags = run('vcgencmd', 'get_throttled').partition('=')[2]
+    return {
+        'drives': [drive(n, p, mounts, fstab) for n, p in DRIVES],
+        'services': services(),
+        'network': network(),
+        'online': run('nmcli', 'networking', 'connectivity') or 'unknown',
+        'temp': round(int(temp) / 1000, 1) if temp else None,
+        'throttled': int(flags, 16) if flags else None,
+        'cpu': cpu_percent(),
+        'ram_total': mem.get('MemTotal'), 'ram_free': mem.get('MemAvailable'),
+        'uptime': int(float(read('/proc/uptime', '0').split()[0])),
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        # Host check blocks DNS-rebinding pages from reading the status.
+        if self.headers.get('Host') not in (f'127.0.0.1:{PORT}', f'localhost:{PORT}'):
+            return self.send_error(403)
+        if self.path == '/':
+            body, kind = read(PAGE).encode(), 'text/html; charset=utf-8'
+        elif self.path == '/api/status':
+            body, kind = json.dumps(status()).encode(), 'application/json'
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def selftest():
+    gone = drive('X', '/', {'/': ['/dev/x', '/', 'ext4', 'rw']}, {})
+    assert not gone['mounted'] and 'total' not in gone, 'unconfigured drive must report no sizes'
+    entry = {'/': ['UUID=no-such-uuid', '/', 'vfat', 'rw']}
+    gone = drive('X', '/', entry, entry)
+    assert not gone['connected'] and 'total' not in gone, 'absent device must report no sizes'
+    json.dumps(status())
+    print('selftest ok')
+
+
+if __name__ == '__main__':
+    if '--selftest' in sys.argv:
+        selftest()
+    else:
+        ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
