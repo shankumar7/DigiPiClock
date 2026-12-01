@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only Google Tasks and Calendar for the Tasks view.
+"""Google Tasks (view and tick off) and read-only Calendar for the Tasks view.
 
 Sign in once on a computer with a browser:
     python3 google_agenda.py auth path/to/client_secret.json
@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 
 TOKEN_FILE = os.path.expanduser('~/.config/digipi/google.json')
 TOKEN_URL = 'https://oauth2.googleapis.com/token'
-SCOPES = ('https://www.googleapis.com/auth/tasks.readonly '
+SCOPES = ('https://www.googleapis.com/auth/tasks '
           'https://www.googleapis.com/auth/calendar.events.readonly')
 TASKS = 'https://tasks.googleapis.com/tasks/v1'
 CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
@@ -23,11 +23,48 @@ REFRESH_SECONDS, RETRY_SECONDS = 300, 60
 _lock = threading.Lock()
 _cache = {'state': 'loading', 'tasks': [], 'events': [], 'updated': None}
 _next = 0
+_ticked = set()  # tasks ticked off here, so that they can be un-ticked
 
 
 def post(url, data):
     with urlopen(Request(url, urlencode(data).encode()), timeout=8) as r:
         return json.load(r)
+
+
+def patch(url, token, data):
+    req = Request(url, json.dumps(data).encode(), method='PATCH',
+                  headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'})
+    with urlopen(req, timeout=8) as r:
+        return json.load(r)
+
+
+def access_token():
+    with open(TOKEN_FILE) as f:
+        saved = json.load(f)
+    return post(TOKEN_URL, dict(saved, grant_type='refresh_token'))['access_token']
+
+
+def set_done(list_id, task_id, done, token=access_token, send=patch):
+    """Tick a task off, or undo that. Returns None on success, else a message for the screen."""
+    global _next
+    with _lock:
+        key = (list_id, task_id)
+        # Only tasks this screen has shown may be changed.
+        if key not in _ticked and key not in {(t['listId'], t['id']) for t in _cache['tasks']}:
+            return 'That task is no longer in the list.'
+        change = {'status': 'completed'} if done else {'status': 'needsAction', 'completed': None}
+        try:
+            send(f"{TASKS}/lists/{quote(list_id, safe='')}/tasks/{quote(task_id, safe='')}", token(), change)
+        except FileNotFoundError:
+            return 'Sign in to Google first.'
+        except HTTPError as e:
+            return ('Sign in to Google again to allow ticking off tasks.' if e.code in (400, 401, 403)
+                    else 'Google refused the change.')
+        except (OSError, ValueError, KeyError):
+            return 'Google cannot be reached. Nothing was changed.'
+        _ticked.add(key)
+        _next = 0  # fetch fresh data next time
+        return None
 
 
 def get(url, token, params):
@@ -45,7 +82,8 @@ def fetch(token, now, get=get):
         for t in found.get('items', []):
             if t.get('title') and t.get('status') != 'completed':
                 # The API only carries a date in "due"; the time of day is not available.
-                tasks.append({'title': t['title'], 'list': lst.get('title', ''), 'due': (t.get('due') or '')[:10] or None})
+                tasks.append({'id': t['id'], 'listId': lst['id'], 'title': t['title'], 'list': lst.get('title', ''),
+                              'due': (t.get('due') or '')[:10] or None})
     tasks.sort(key=lambda t: (t['due'] is None, t['due'] or ''))
     stamp = lambda d: d.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     found = get(CALENDAR, token, {'timeMin': stamp(now), 'timeMax': stamp(now + timedelta(days=7)),
@@ -64,10 +102,7 @@ def agenda():
         if time.monotonic() < _next:
             return dict(_cache)
         try:
-            with open(TOKEN_FILE) as f:
-                saved = json.load(f)
-            access = post(TOKEN_URL, dict(saved, grant_type='refresh_token'))['access_token']
-            tasks, events = fetch(access, datetime.now(timezone.utc))
+            tasks, events = fetch(access_token(), datetime.now(timezone.utc))
             _cache.update(state='ok', tasks=tasks, events=events, updated=int(time.time()))
             _next = time.monotonic() + REFRESH_SECONDS
         except FileNotFoundError:
@@ -135,14 +170,23 @@ def selftest():
             return {'items': [{'id': 'a/b', 'title': 'Home'}]}
         if url.endswith('/tasks'):
             assert 'a%2Fb' in url
-            return {'items': [{'title': 'later'}, {'title': ''}, {'title': 'done', 'status': 'completed'},
-                              {'title': 'soon', 'due': '2026-12-02T00:00:00.000Z'}]}
+            return {'items': [{'id': '1', 'title': 'later'}, {'id': '2', 'title': ''},
+                              {'id': '3', 'title': 'done', 'status': 'completed'},
+                              {'id': '4', 'title': 'soon', 'due': '2026-12-02T00:00:00.000Z'}]}
         return {'items': [{'summary': 'Holiday', 'start': {'date': '2026-12-02'}},
                           {'start': {'dateTime': '2026-12-02T10:00:00+05:30'}},
                           {'status': 'cancelled', 'start': {}}]}
     tasks, events = fetch('x', datetime.now(timezone.utc), fake)
     assert [t['title'] for t in tasks] == ['soon', 'later'] and tasks[0]['due'] == '2026-12-02'
     assert [(e['title'], e['allDay']) for e in events] == [('Holiday', True), ('(No title)', False)]
+    sent = []
+    _cache['tasks'] = tasks
+    call = lambda *a: set_done(*a, token=lambda: 'x', send=lambda url, tok, body: sent.append((url, body)))
+    assert call('a/b', 'unknown', True) and not sent
+    assert call('a/b', '4', True) is None and sent[-1][1] == {'status': 'completed'} and 'a%2Fb/tasks/4' in sent[-1][0]
+    _cache['tasks'] = []
+    assert call('a/b', '4', False) is None and sent[-1][1]['completed'] is None  # undo after it left the list
+    _ticked.clear()
     print('agenda selftest ok')
 
 

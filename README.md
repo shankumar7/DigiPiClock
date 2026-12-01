@@ -4,7 +4,8 @@ A digital clock and NAS status screen for a Raspberry Pi 4 with the official 800
 
 ## What it does
 - **Clock:** large 12-hour time and date over a rotating photo wallpaper.
-- **Tasks:** open Google Tasks and the next 7 days of your primary Google Calendar (read-only).
+- **Tasks:** open Google Tasks, which you can tick off (with undo), and the next 7 days of your
+  primary Google Calendar (read-only).
 - **Storage:** free and used space and mount state of two USB drives (Samba shares `USB1`, `USB2`).
 - **System:** CPU temperature, power state, CPU, memory, network, uptime and NAS services.
 - Swipe or tap to change view; detail views return to the clock after 60 seconds.
@@ -14,7 +15,7 @@ A digital clock and NAS status screen for a Raspberry Pi 4 with the official 800
 |---|---|
 | `index.html` | The whole interface (no build step) |
 | `monitor.py` | Serves the page and live status on `127.0.0.1:8080` (Python standard library) |
-| `google_agenda.py` | Google sign-in and read-only Tasks and Calendar fetch |
+| `google_agenda.py` | Google sign-in, Tasks (view and tick off) and read-only Calendar |
 | `kiosk.sh` | Opens Chromium fullscreen; restarted by `lwrespawn` |
 | `setup/` | NAS and dashboard install scripts |
 | `server.py` | Old media-command server for a second machine; the page no longer calls it |
@@ -46,7 +47,8 @@ scp -p ~/.config/digipi/google.json pi@raspberrypi.local:.config/digipi/
 ```
 
 Keep both JSON files private. Revoke access any time at <https://myaccount.google.com/permissions>.
-Reminder times are not shown: Google's Tasks API only provides a due date.
+Ticking off needs the Tasks scope with write access; after upgrading from the read-only version,
+run the sign-in and copy steps again. Reminder times are not shown: Google's Tasks API only provides a due date.
 
 ## License
 MIT License

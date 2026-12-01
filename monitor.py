@@ -126,12 +126,37 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = json.dumps(google_agenda.agenda()).encode(), 'application/json'
         else:
             return self.send_error(404)
+        self.reply(body, kind)
+
+    def reply(self, body, kind):
         self.send_response(200)
         self.send_header('Content-Type', kind)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        # Only this page may change tasks: Host and Origin must match, and the JSON type
+        # forces a preflight (which is never answered) for any other website.
+        hosts = (f'127.0.0.1:{PORT}', f'localhost:{PORT}')
+        if (self.headers.get('Host') not in hosts
+                or self.headers.get('Origin') not in [f'http://{h}' for h in hosts]
+                or self.headers.get('Content-Type') != 'application/json'):
+            return self.send_error(403)
+        if self.path != '/api/task':
+            return self.send_error(404)
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+            if not 0 < length <= 2000:
+                raise ValueError
+            data = json.loads(self.rfile.read(length))
+            args = data['listId'], data['id'], data['done']
+            if [type(a) for a in args] != [str, str, bool]:
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400)
+        self.reply(json.dumps({'error': google_agenda.set_done(*args)}).encode(), 'application/json')
 
     def log_message(self, *args):
         pass

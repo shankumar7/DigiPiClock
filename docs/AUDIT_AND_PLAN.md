@@ -78,3 +78,4 @@ To run, in order (each asks for your sudo password):
    `ssh -t shankumar@192.168.1.11 'sudo bash DigiPiClock/setup/stage2-nas.sh'`
 - Interface redesigned: sharp wallpaper (no blur), large time; clock view shows only time and date.
 - Stage 1 done 2026-12-01: USB2 UUID 69130567-7df0-4463-91aa-8f04e099ecc2 at /srv/nas/usb2 (27.5 MB/s write, 106 MB/s read).
+- Google Tasks (view, tick off, undo) and read-only Calendar added.
