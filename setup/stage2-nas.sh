@@ -68,13 +68,10 @@ cat <<G
    load printers = no
    disable spoolss = yes
 G
-share USB1 /srv/nas/usb1          # FAT32: no extended attributes, so no fruit modules
+# No vfs_fruit: FAT32 cannot support it, and loading it on one share only makes macOS
+# apply Apple extensions to both, which Finder then reports as "no permission".
+share USB1 /srv/nas/usb1
 share USB2 /srv/nas/usb2
-cat <<F
-   vfs objects = catia fruit streams_xattr
-   fruit:metadata = stream
-   fruit:nfs_aces = no
-F
 } > /etc/samba/smb.conf
 testparm -s
 pdbedit -L | grep -q "^$OWNER:" || { echo ">> Choose a NEW password for the file shares:"; smbpasswd -a $OWNER; }
