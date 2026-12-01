@@ -3,6 +3,17 @@
 A touchscreen desk clock for the Raspberry Pi that is also a small two-drive home NAS.
 Built for a Raspberry Pi 4 and the official 800x480 touchscreen.
 
+## Screenshots
+
+| Clock | Tasks |
+|---|---|
+| ![Clock view: large 12-hour time over a photo wallpaper](docs/screenshots/clock.png) | ![Tasks view: calendar events for the next 7 days beside a list of tasks](docs/screenshots/tasks.png) |
+| **Timer** | **System** |
+| ![Timer view in Pomodoro mode, showing 18:24 left in a focus round](docs/screenshots/timer.png) | ![System view: CPU temperature, network, memory, uptime and service status](docs/screenshots/system.png) |
+
+Captured at 800x480 on the Raspberry Pi. Tasks, events, addresses and readings are sample data.
+Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hRENuotI), via picsum.photos.
+
 ## Features
 
 | View | What it does |
@@ -189,4 +200,5 @@ Google will warn that the app is unverified; this is expected for your own app. 
 
 ## License
 
-MIT License
+[MIT](LICENSE). The wallpaper in the screenshots is a third-party photo under the
+[Unsplash License](https://unsplash.com/license) and is not covered by it.
