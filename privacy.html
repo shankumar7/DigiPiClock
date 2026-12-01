@@ -11,7 +11,9 @@
 <p>Last updated 1 December 2026.</p>
 <h2>What is accessed</h2>
 <p>With your permission, DigiPiClock reads your Google Tasks lists and tasks, and events on your primary Google
-Calendar (read-only scopes <code>tasks.readonly</code> and <code>calendar.events.readonly</code>). It cannot change or delete them.</p>
+Calendar. When you tap a task on the screen, it marks that task completed, or not completed if you undo. It uses the
+scopes <code>tasks</code> and <code>calendar.events.readonly</code>. The Tasks permission technically allows editing and
+deleting tasks, but the app only changes whether a task is completed. It cannot change your calendar.</p>
 <h2>How it is used</h2>
 <p>The data is shown on your own Raspberry Pi screen. It is held in memory on that device and is not written to disk.</p>
 <h2>What is stored</h2>
