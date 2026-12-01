@@ -3,6 +3,8 @@
 import json, os, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import google_agenda
+
 PORT = 8080
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html')
 DRIVES = (('USB1', '/srv/nas/usb1'), ('USB2', '/srv/nas/usb2'))
@@ -120,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = read(PAGE).encode(), 'text/html; charset=utf-8'
         elif self.path == '/api/status':
             body, kind = json.dumps(status()).encode(), 'application/json'
+        elif self.path == '/api/agenda':
+            body, kind = json.dumps(google_agenda.agenda()).encode(), 'application/json'
         else:
             return self.send_error(404)
         self.send_response(200)

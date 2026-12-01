@@ -29,8 +29,8 @@
         header { display: flex; align-items: center; justify-content: space-between; padding: 14px var(--edge) 0; height: 66px; flex: none; }
         #date { font-size: 1.5rem; font-weight: 500; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
         nav { display: flex; background: var(--panel); border-radius: 26px; padding: 3px; }
-        nav button { font: 500 1rem Inter, sans-serif; color: var(--soft); background: none; border: 0; border-radius: 23px;
-            height: 46px; padding: 0 18px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
+        nav button { font: 500 1rem Inter, sans-serif; min-width: 44px; color: var(--soft); background: none; border: 0; border-radius: 23px;
+            height: 46px; padding: 0 15px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
         nav button.on { background: var(--ink); color: #0a0d11; }
         nav button:hover:not(.on) { color: var(--ink); }
         nav button:active { transform: scale(.95); }
@@ -53,6 +53,22 @@
         .bar i { position: absolute; inset: 0 auto 0 0; background: currentColor; border-radius: 4px; }
         .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
         .dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; flex: none; }
+
+        /* Tasks */
+        #agenda { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 0; }
+        .list { background: var(--panel); border-radius: 14px; padding: 14px 20px; min-width: 0; overflow: hidden; }
+        .list h2 { font-size: 1.3rem; font-weight: 700; margin-bottom: 4px; }
+        .list ul { list-style: none; }
+        .list li { height: 52px; display: flex; flex-direction: column; justify-content: center; border-top: 1px solid var(--track); }
+        .list li:first-child { border-top: 0; }
+        .list li b { font-size: 1.1rem; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .list li small { font-size: .9rem; color: var(--soft); }
+        .list li small.bad, .list li small.warn { font-weight: 600; }
+        .list li small.bad { color: var(--bad); } .list li small.warn { color: var(--warn); }
+        .list li.note { height: auto; padding: 8px 0; font-size: 1.05rem; line-height: 1.4; color: var(--soft); }
+        .list li.more { height: 30px; font-size: .95rem; color: var(--soft); }
+        #synced { height: 36px; flex: none; text-align: center; font-size: .9rem; line-height: 36px; color: var(--soft); }
+        #synced.warn { color: var(--warn); font-weight: 600; }
 
         /* Storage */
         #drives { flex: 1; display: grid; grid-template-rows: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 20px; }
@@ -100,6 +116,7 @@
             <div id="date">Loading...</div>
             <nav aria-label="Views">
                 <button data-view="clock" class="on" aria-current="page">Clock</button>
+                <button data-view="tasks">Tasks</button>
                 <button data-view="storage">Storage</button>
                 <button data-view="system">System</button>
             </nav>
@@ -111,6 +128,14 @@
                     <div id="clock">00:00</div>
                     <div id="side"><div id="ampm">AM</div><div id="seconds">00</div></div>
                 </div>
+            </section>
+
+            <section class="view" id="view-tasks" aria-label="Tasks">
+                <div id="agenda">
+                    <div class="list"><h2>Next 7 days</h2><ul id="events"></ul></div>
+                    <div class="list"><h2>Tasks</h2><ul id="tasks"></ul></div>
+                </div>
+                <div id="synced" role="status"></div>
             </section>
 
             <section class="view" id="view-storage" aria-label="Storage"><div id="drives"></div></section>
@@ -206,13 +231,14 @@
         let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
 
         // --- Views ---
-        const views = ['clock', 'storage', 'system'];
+        const views = ['clock', 'tasks', 'storage', 'system'];
         let view = 'clock';
         let backTimer;
         function showView(name) {
             // slide in from the side the user is moving towards
             document.body.style.setProperty('--from', views.indexOf(name) < views.indexOf(view) ? '-24px' : '24px');
             view = name;
+            document.getElementById('stale').textContent = '';
             document.body.classList.toggle('detail', name !== 'clock');
             document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === `view-${name}`));
             document.querySelectorAll('nav button').forEach(b => {
@@ -220,7 +246,8 @@
                 b.toggleAttribute('aria-current', b.dataset.view === name);
             });
             armReturn();
-            refresh();
+            if (name === 'tasks') loadAgenda();
+            else if (name !== 'clock') refresh();
         }
         function armReturn() {
             clearTimeout(backTimer);
@@ -298,13 +325,68 @@
                 $('stale').textContent = '';
             } catch (e) {
                 ['drives', 'heat', 'facts', 'services'].forEach(id => { $(id).innerHTML = ''; });
-                $('stale').textContent = view === 'clock' ? '' : 'Monitoring unavailable';
+                $('stale').textContent = view === 'storage' || view === 'system' ? 'Monitoring unavailable' : '';
             }
             busy = false;
         }
-        refresh();
         // The clock shows no status, so poll only while a details view is open.
-        setInterval(() => { if (view !== 'clock' && Date.now() - polled >= 4500) refresh(); }, 5000);
+        setInterval(() => {
+            if (view === 'tasks') loadAgenda(); // cheap: the service caches Google's answer for 5 minutes
+            else if (view !== 'clock' && Date.now() - polled >= 4500) refresh();
+        }, 5000);
+
+        // --- Google Tasks and Calendar (read-only) ---
+        const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        // "2026-12-02" must be read as a local day, not as UTC midnight.
+        const localDay = text => { const [y, m, d] = text.split('-').map(Number); return new Date(y, m - 1, d); };
+        function dayName(d) {
+            const away = Math.round((dayStart(d) - dayStart(new Date())) / 86400000);
+            return away === 0 ? 'Today' : away === 1 ? 'Tomorrow' : away === -1 ? 'Yesterday'
+                : `${days[d.getDay()].slice(0, 3)}, ${d.getDate()} ${months[d.getMonth()].slice(0, 3)}`;
+        }
+        const clockTime = d => `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
+        const item = (title, note, level = '') => `<li><b>${esc(title)}</b><small class="${level}">${esc(note)}</small></li>`;
+        // shortcut: no scrolling on the touchscreen, so show what fits and count the rest.
+        const fill = (rows, empty) => !rows.length ? `<li class="note">${empty}</li>`
+            : rows.length <= 5 ? rows.join('') : rows.slice(0, 5).join('') + `<li class="more">and ${rows.length - 5} more</li>`;
+
+        function renderAgenda(a) {
+            const problem = {
+                signin: 'Sign in to Google to show this. See README, Google Tasks.',
+                denied: 'Google refused access. Check that the Tasks and Calendar APIs are enabled.',
+                offline: 'Google cannot be reached. Retrying every minute.',
+                loading: 'Loading'
+            }[a.state];
+            const missing = !a.updated && problem;
+            $('events').innerHTML = fill(a.events.map(e => {
+                const when = e.allDay ? localDay(e.start) : new Date(e.start);
+                return item(e.title, `${dayName(when)}, ${e.allDay ? 'all day' : clockTime(when)}`);
+            }), missing || 'No events in the next 7 days.');
+            $('tasks').innerHTML = fill(a.tasks.map(t => {
+                if (!t.due) return item(t.title, t.list);
+                const due = localDay(t.due), today = dayStart(new Date());
+                const when = dayName(due).replace(/^(Today|Tomorrow|Yesterday)$/, w => w.toLowerCase());
+                return item(t.title, `${due < today ? 'Overdue since' : 'Due'} ${when} · ${t.list}`, due < today ? 'bad' : +due === +today ? 'warn' : '');
+            }), missing || 'No open tasks.');
+            $('synced').className = a.state === 'ok' ? '' : 'warn';
+            $('synced').textContent = a.updated
+                ? `${a.state === 'ok' ? 'Updated' : 'Not updating. Last update'} ${clockTime(new Date(a.updated * 1000))}` : '';
+        }
+
+        let loadingAgenda = false;
+        async function loadAgenda() {
+            if (loadingAgenda) return;
+            loadingAgenda = true;
+            try {
+                const r = await fetch('/api/agenda', { signal: AbortSignal.timeout(20000) });
+                if (!r.ok) throw new Error(r.status);
+                renderAgenda(await r.json());
+            } catch (e) {
+                $('synced').className = 'warn';
+                $('synced').textContent = 'Tasks service unavailable';
+            }
+            loadingAgenda = false;
+        }
 
         // --- Interaction ---
         document.addEventListener('contextmenu', event => event.preventDefault());
