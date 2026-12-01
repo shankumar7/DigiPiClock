@@ -4,7 +4,8 @@ import glob, json, os, sys, threading, time
 
 SETTINGS_FILE = os.path.expanduser('~/.config/digipi/display.json')
 DEFAULTS = {'day': 100, 'night': 10, 'schedule': False, 'start': 23 * 60, 'end': 7 * 60}
-LIMITS = {'day': (10, 100), 'night': (1, 100), 'start': (0, 1439), 'end': (0, 1439)}  # never fully dark
+# 0 is the dimmest backlight step, never off; below 10 % the page also darkens its own picture.
+LIMITS = {'day': (1, 100), 'night': (0, 100), 'start': (0, 1439), 'end': (0, 1439)}
 WAKE_SECONDS = 30
 
 _lock = threading.Lock()
@@ -106,7 +107,8 @@ def selftest():
     assert is_night(dict(s, start=60, end=120), 90) and not is_night(dict(s, start=60, end=120), 130)
     assert not is_night(dict(s, schedule=False), 0)
     assert level(s, 0, False) == 10 and level(s, 0, True) == 100
-    assert clean({'day': 0, 'night': 500}, DEFAULTS)['day'] == 10
+    low = clean({'day': 0, 'night': -5}, DEFAULTS)
+    assert low['day'] == 1 and low['night'] == 0 and clean({'night': 500}, DEFAULTS)['night'] == 100
     for bad in ({'day': '50'}, {'path': 1}, {'schedule': 1}):
         try:
             clean(bad, DEFAULTS)

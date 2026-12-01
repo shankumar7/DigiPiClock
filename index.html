@@ -102,6 +102,8 @@
         .stepper { display: flex; align-items: center; gap: 8px; }
         .stepper output { min-width: 104px; text-align: center; }
         #screen-note { text-align: center; color: var(--soft); min-height: 1.3em; }
+        /* Extra darkness below what the backlight can do. Touches pass through it. */
+        #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
         #alarm { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0a0d11; text-align: center; }
         #alarm.on { display: flex; animation: flash 1s steps(1) infinite; }
         #alarm h2 { font-size: 3.2rem; }
@@ -235,6 +237,7 @@
                 <button class="btn" id="power-cancel">Cancel</button>
             </div>
         </div>
+        <div id="shade" aria-hidden="true"></div>
         <div id="alarm" role="alertdialog" aria-labelledby="alarm-text"><h2 id="alarm-text"></h2><button class="btn main" id="alarm-stop">Stop</button></div>
     </div>
 
@@ -641,7 +644,15 @@
         const post = (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
         const timeOfDay = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m >= 720 ? 'PM' : 'AM'}`;
+        function drawShade() {
+            if (!screen) return;
+            let dim = screen.available && screen.now < 10 ? (10 - screen.now) / 10 * .65 : 0;
+            if (view === 'screen') dim = Math.min(dim, .35); // the settings must stay readable
+            if ($('alarm').classList.contains('on')) dim = 0;
+            $('shade').style.opacity = dim;
+        }
         function drawScreen() {
+            drawShade();
             for (const key of ['day', 'night']) $(`set-${key}`).textContent = `${screen[key]}%`;
             for (const key of ['start', 'end']) $(`set-${key}`).textContent = timeOfDay(screen[key]);
             $('schedule').textContent = screen.schedule ? 'On' : 'Off';
@@ -668,7 +679,7 @@
             const key = b.dataset.set, up = b.dataset.step === '1';
             const value = key === 'start' || key === 'end'
                 ? (screen[key] + (up ? 30 : 1410)) % 1440
-                : Math.min(100, Math.max(1, nextPercent(screen[key], up)));
+                : Math.min(100, Math.max(key === 'day' ? 1 : 0, nextPercent(screen[key], up)));
             screen[key] = value; // so that quick taps add up
             sendDisplay({ [key]: value });
         });
@@ -678,8 +689,10 @@
         function wake(now) {
             if (!now && Date.now() - woken < 5000) return;
             woken = Date.now();
-            post('/api/wake', {}).catch(() => {});
+            post('/api/wake', {}).then(r => r.ok && r.json()).then(state => { if (state) { screen = state; drawScreen(); } }).catch(() => {});
         }
+        sendDisplay();
+        setInterval(() => sendDisplay(), 5000); // follows the night schedule
         document.addEventListener('pointerdown', () => wake());
 
         // --- Power menu (always asks twice) ---

@@ -28,6 +28,9 @@ the screen, so either one keeps working if the other stops.
   Up to 5 events and 5 tasks are shown, then "and N more".
 - **Timer:** adjust minutes, then Start. A running countdown shows in the tab name.
   Pomodoro is 25 minutes focus and 5 break, with a 15-minute break after four rounds.
+- **Brightness:** day goes down to 1% and night to 0% (very dim, never off). Below 10% the picture is
+  darkened as well as the backlight. If it is too dark to use, delete `~/.config/digipi/display.json`
+  and restart the dashboard service.
 - **Night mode:** open the sun button, switch it on and set the times. A touch during the night
   shows day brightness for 30 seconds.
 - **Power:** System, then Power. Finish file copies first, and wait for the green light to stop
