@@ -43,8 +43,7 @@ USB2 holds `Downloads/` with a few Unsplash JPGs (~11 MB).
 2. **Mounts**: fstab by UUID, `nofail`, fsck pass 0 for USB1, FAT options `uid/gid/umask,utf8,flush`.
    `chattr +i` on empty mountpoints so nothing lands on the SD card. Original fstab backed up.
 3. **Samba**: user `shankumar`, no guest, SMB2+, shares USB1/USB2, each refusing connection
-   when its drive is not mounted (`root preexec = mountpoint -q`). macOS `fruit` options per share
-   (no xattr stream module on FAT32).
+   when its drive is not mounted (`root preexec = mountpoint -q`). no macOS `fruit` modules (see Finder fix below).
 4. **Discovery/remote**: hostname stays `sunny` (`smb://sunny.local/USB1`, `.../USB2`), Avahi SMB advert, Tailscale (external apt repo;
    you log in). No port forwarding.
 5. **Firewall**: nftables; allow 22/445 from 192.168.1.0/24 and tailscale0, mDNS, Tailscale UDP;
@@ -91,4 +90,5 @@ To run, in order (each asks for your sudo password):
 | USB1 | one medium read error logged at 22:18, sector 264 (before the partition at 2048). Back up. |
 
 Not yet tested: unplugging each drive, reboot with everything configured, Tailscale from another network.
-Finder reported no permission on one USB1 folder that both the Pi and Mac Terminal can list.
+Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs_fruit from both shares
+(`setup/fix-finder-permissions.sh`); confirmed working by the owner. Empty `lost+found` removed from USB2.
