@@ -1,33 +1,33 @@
-# DigiPi Kiosk Clock
+# DigiPiClock
 
-A highly-optimized, single-file production-ready digital clock web application designed for a 5-inch touchscreen (800x480 resolution) running on a Raspberry Pi in Chromium Kiosk Mode.
+A digital clock and NAS status screen for a Raspberry Pi 4 with the official 800x480 touchscreen.
 
-## Features
+## What it does
+- **Clock:** large 12-hour time and date over a rotating photo wallpaper.
+- **Storage:** free and used space and mount state of two USB drives (Samba shares `USB1`, `USB2`).
+- **System:** CPU temperature, power state, CPU, memory, network, uptime and NAS services.
+- Swipe or tap to change view; detail views return to the clock after 60 seconds.
 
-- **Single-File Architecture**: HTML, modern CSS, and vanilla JavaScript bundled into one easy-to-deploy `index.html` file. Zero build steps required.
-- **Cyberpunk Aesthetic**: Features a futuristic, minimalist UI powered by the Orbitron font with crisp neon cyan glows.
-- **Dynamic Wallpapers**: Preloads and smoothly crossfades high-resolution background images every 60 seconds (powered by Lorem Picsum). Retains the previous wallpaper gracefully if network access is lost.
-- **Kiosk-Optimized**: Native text selection, touch callouts, scrollbars, and context menus are disabled to provide a seamless touch experience.
-- **High Performance**: Uses `requestAnimationFrame` for a smooth clock tick with minimal DOM updates to conserve Raspberry Pi CPU/RAM.
-- **Gesture Controls**: Includes a hidden double-tap gesture to skip to the next wallpaper and toggle full-screen mode.
-- **Extensible UI**: A clean glassmorphism placeholder section is provided at the bottom for quick-action IoT touch controls (e.g., fan toggles, lights).
+## Files
+| File | Purpose |
+|---|---|
+| `index.html` | The whole interface (no build step) |
+| `monitor.py` | Serves the page and live status on `127.0.0.1:8080` (Python standard library) |
+| `kiosk.sh` | Opens Chromium fullscreen; restarted by `lwrespawn` |
+| `setup/` | NAS and dashboard install scripts |
+| `server.py` | Old media-command server for a second machine; the page no longer calls it |
 
-## Getting Started
+## Install
+The scripts in `setup/` are written for one specific Pi: drive serials, UUIDs, user name and LAN
+range are fixed at the top of each file. **Edit them before running. Stage 1 erases a drive.**
 
-1. **Download the File**: Clone this repository or download the `index.html` file directly.
-2. **Open in Browser**: Simply double-click `index.html` to open it in any modern web browser.
-3. **Deploy on Raspberry Pi**: Configure your Raspberry Pi to boot directly into Chromium Kiosk Mode and point it to the local `index.html` file.
-
-### Recommended Chromium Kiosk Flags
-To run this application on a Raspberry Pi seamlessly, launch Chromium with the following flags:
 ```bash
-chromium-browser --kiosk --noerrdialogs --disable-infobars --incognito /path/to/DigiPiClock/index.html
+sudo bash setup/stage1-format-usb2.sh   # format and mount the second drive
+sudo bash setup/stage2-nas.sh           # mounts, Samba, Tailscale, firewall
+sh setup/install-dashboard.sh           # monitor service and kiosk autostart (no sudo)
 ```
 
-## Customization
-- **Wallpapers**: The wallpaper fetch URL is located in the `getWallpaperUrl()` JavaScript function. You can change the dimensions or image provider.
-- **Colors**: Adjust the CSS variables in `:root` (`--primary-glow`, `--bg-color`, etc.) to easily change the color scheme.
-- **IoT Controls**: Find the `<div id="controls-placeholder">` in the HTML to wire up your own touch actions via JavaScript event listeners.
+Self-check: `python3 monitor.py --selftest`. Wallpapers need internet; the clock does not.
 
 ## License
 MIT License
