@@ -92,3 +92,5 @@ To run, in order (each asks for your sudo password):
 Not yet tested: unplugging each drive, reboot with everything configured, Tailscale from another network.
 Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs_fruit from both shares
 (`setup/fix-finder-permissions.sh`); confirmed working by the owner. Empty `lost+found` removed from USB2.
+- Timer, stopwatch, Pomodoro, brightness and night mode added.
+- Power menu added (shut down and restart via logind; single-drive eject not included).

@@ -30,11 +30,16 @@
         #date { font-size: 1.5rem; font-weight: 500; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
         nav { display: flex; background: var(--panel); border-radius: 26px; padding: 3px; }
         nav button { font: 500 1rem Inter, sans-serif; min-width: 44px; color: var(--soft); background: none; border: 0; border-radius: 23px;
-            height: 46px; padding: 0 15px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
+            height: 46px; padding: 0 12px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
         nav button.on { background: var(--ink); color: #0a0d11; }
         nav button:hover:not(.on) { color: var(--ink); }
         nav button:active { transform: scale(.95); }
         nav button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+
+        .controls { display: flex; align-items: center; gap: 8px; }
+        #screen-button { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+        #screen-button.on { background: var(--ink); color: #0a0d11; }
+        #screen-button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
         main { flex: 1; min-height: 0; position: relative; }
         .view { position: absolute; inset: 0; display: none; flex-direction: column; }
@@ -79,6 +84,36 @@
         #synced { height: 36px; flex: none; text-align: center; font-size: .9rem; line-height: 36px; color: var(--soft); }
         #synced.warn { color: var(--warn); font-weight: 600; }
 
+        /* Timer and screen settings */
+        .btn { font: 600 1.15rem Inter, sans-serif; color: var(--ink); background: var(--panel); border: 0; border-radius: 28px; min-width: 76px; height: 56px; padding: 0 22px; cursor: pointer; transition: transform .1s; }
+        .btn.main, .btn.on { background: var(--ink); color: #0a0d11; }
+        .btn:active, #screen-button:active { transform: scale(.94); }
+        .btn:focus-visible, #screen-button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+        .buttons { display: flex; justify-content: center; gap: 10px; }
+        #modes { padding-top: 14px; } #modes .btn { height: 48px; }
+        #readout { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        #digits { font: 600 150px/1 'URW Gothic', 'Century Gothic', Futura, sans-serif; text-shadow: 0 4px 28px rgba(0, 0, 0, .55); }
+        #phase { font-size: 1.2rem; color: var(--soft); min-height: 1.6em; }
+        #adjust, #actions { padding-bottom: 14px; min-height: 70px; }
+        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 8px var(--edge) 6px; }
+        .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel); border-radius: 14px; padding: 5px 10px 5px 22px; min-height: 66px; font-size: 1.15rem; font-weight: 600; }
+        .setting .btn { background: var(--track); min-width: 56px; padding: 0 16px; }
+        .setting .btn.on { background: var(--ink); }
+        .stepper { display: flex; align-items: center; gap: 8px; }
+        .stepper output { min-width: 104px; text-align: center; }
+        #screen-note { text-align: center; color: var(--soft); min-height: 1.3em; }
+        #alarm { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0a0d11; text-align: center; }
+        #alarm.on { display: flex; animation: flash 1s steps(1) infinite; }
+        #alarm h2 { font-size: 3.2rem; }
+        @keyframes flash { 50% { background: #5a4300; } }
+        @media (prefers-reduced-motion: reduce) { #alarm.on { animation: none; background: #5a4300; } }
+
+        #power { position: fixed; inset: 0; z-index: 9; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: rgba(10, 13, 17, .96); text-align: center; padding: 0 var(--edge); }
+        #power.on { display: flex; }
+        #power h2 { font-size: 2rem; }
+        #power p { font-size: 1.15rem; color: var(--soft); min-height: 1.5em; }
+        #power .btn { background: var(--track); } #power .btn.main { background: var(--ink); }
+
         /* Storage */
         #drives { flex: 1; display: grid; grid-template-rows: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 20px; }
         .drive { background: var(--panel); border-radius: 14px; padding: 16px 22px; display: flex; flex-direction: column; justify-content: center; }
@@ -106,7 +141,8 @@
         #facts dd { font-size: 1.15rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
         #facts dd .bar { flex: 1; margin: 0; }
         #facts dd span { font-weight: 500; }
-        #services { display: flex; justify-content: space-between; background: var(--panel); margin: 0 var(--edge) 20px; border-radius: 14px; padding: 14px 22px; min-height: 50px; }
+        #system-bar { display: flex; gap: 14px; margin: 0 var(--edge) 18px; }
+        #services { flex: 1; display: flex; align-items: center; justify-content: space-between; background: var(--panel); border-radius: 14px; padding: 0 20px; min-height: 56px; }
         #services span { display: flex; align-items: center; gap: 9px; font-size: 1.05rem; font-weight: 600; }
         #services b { font-weight: 500; color: var(--ink); }
         #stale { position: fixed; left: var(--edge); right: var(--edge); bottom: 12px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; text-shadow: 0 1px 6px #000; }
@@ -123,12 +159,16 @@
     <div id="ui-layer">
         <header>
             <div id="date">Loading...</div>
+            <div class="controls">
             <nav aria-label="Views">
                 <button data-view="clock" class="on" aria-current="page">Clock</button>
                 <button data-view="tasks">Tasks</button>
+                <button data-view="timer" id="timer-tab">Timer</button>
                 <button data-view="storage">Storage</button>
                 <button data-view="system">System</button>
             </nav>
+            <button id="screen-button" aria-label="Screen brightness"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M19.100 4.900l-1.800 1.800M6.700 17.300l-1.800 1.800"/></svg></button>
+            </div>
         </header>
 
         <main>
@@ -147,14 +187,55 @@
                 <div id="synced" role="status"></div>
             </section>
 
+            <section class="view" id="view-timer" aria-label="Timer">
+                <div class="buttons" id="modes">
+                    <button class="btn on" data-mode="timer">Timer</button>
+                    <button class="btn" data-mode="watch">Stopwatch</button>
+                    <button class="btn" data-mode="pomo">Pomodoro</button>
+                </div>
+                <div id="readout"><div id="digits" role="timer">05:00</div><div id="phase"></div></div>
+                <div class="buttons" id="adjust">
+                    <button class="btn" data-add="-1">&minus;1 min</button>
+                    <button class="btn" data-add="1">+1 min</button>
+                    <button class="btn" data-add="5">+5 min</button>
+                    <button class="btn" data-add="10">+10 min</button>
+                </div>
+                <div class="buttons" id="actions">
+                    <button class="btn main" id="start">Start</button>
+                    <button class="btn" id="reset">Reset</button>
+                    <button class="btn" id="skip">Skip</button>
+                </div>
+            </section>
+
+            <section class="view" id="view-screen" aria-label="Screen">
+                <div id="settings">
+                    <div class="setting"><span>Day brightness</span><div class="stepper"><button class="btn" data-set="day" data-step="-1" aria-label="Day brightness down">&minus;</button><output id="set-day">--</output><button class="btn" data-set="day" data-step="1" aria-label="Day brightness up">+</button></div></div>
+                    <div class="setting"><span>Night mode</span><button class="btn" id="schedule" aria-pressed="false">Off</button></div>
+                    <div class="setting"><span>Night brightness</span><div class="stepper"><button class="btn" data-set="night" data-step="-1" aria-label="Night brightness down">&minus;</button><output id="set-night">--</output><button class="btn" data-set="night" data-step="1" aria-label="Night brightness up">+</button></div></div>
+                    <div class="setting"><span>Night starts</span><div class="stepper"><button class="btn" data-set="start" data-step="-1" aria-label="Night start time down">&minus;</button><output id="set-start">--</output><button class="btn" data-set="start" data-step="1" aria-label="Night start time up">+</button></div></div>
+                    <div class="setting"><span>Night ends</span><div class="stepper"><button class="btn" data-set="end" data-step="-1" aria-label="Night end time down">&minus;</button><output id="set-end">--</output><button class="btn" data-set="end" data-step="1" aria-label="Night end time up">+</button></div></div>
+                    <div id="screen-note" role="status"></div>
+                </div>
+            </section>
+
             <section class="view" id="view-storage" aria-label="Storage"><div id="drives"></div></section>
 
             <section class="view" id="view-system" aria-label="System">
                 <div id="system"><div id="heat"></div><dl id="facts"></dl></div>
-                <div id="services"></div>
+                <div id="system-bar"><div id="services"></div><button class="btn" id="power-button">Power</button></div>
             </section>
         </main>
         <div id="stale" role="status"></div>
+        <div id="power" role="dialog" aria-modal="true" aria-labelledby="power-title">
+            <h2 id="power-title"></h2><p id="power-note" role="status"></p>
+            <div class="buttons">
+                <button class="btn" data-power="poweroff">Shut down</button>
+                <button class="btn" data-power="reboot">Restart</button>
+                <button class="btn main" id="power-yes"></button>
+                <button class="btn" id="power-cancel">Cancel</button>
+            </div>
+        </div>
+        <div id="alarm" role="alertdialog" aria-labelledby="alarm-text"><h2 id="alarm-text"></h2><button class="btn main" id="alarm-stop">Stop</button></div>
     </div>
 
     <script>
@@ -240,7 +321,7 @@
         let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
 
         // --- Views ---
-        const views = ['clock', 'tasks', 'storage', 'system'];
+        const views = ['clock', 'tasks', 'timer', 'storage', 'system'];
         let view = 'clock';
         let backTimer;
         function showView(name) {
@@ -250,17 +331,19 @@
             document.getElementById('stale').textContent = '';
             document.body.classList.toggle('detail', name !== 'clock');
             document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === `view-${name}`));
+            document.getElementById('screen-button').classList.toggle('on', name === 'screen');
             document.querySelectorAll('nav button').forEach(b => {
                 b.classList.toggle('on', b.dataset.view === name);
                 b.toggleAttribute('aria-current', b.dataset.view === name);
             });
             armReturn();
             if (name === 'tasks') loadAgenda();
-            else if (name !== 'clock') refresh();
+            else if (name === 'screen') sendDisplay();
+            else if (name === 'storage' || name === 'system') refresh();
         }
         function armReturn() {
             clearTimeout(backTimer);
-            if (view !== 'clock') backTimer = setTimeout(() => showView('clock'), 60000); // the clock is the home screen
+            if (view !== 'clock' && !(view === 'timer' && timerBusy())) backTimer = setTimeout(() => showView('clock'), 60000); // the clock is the home screen
         }
         document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
 
@@ -341,7 +424,7 @@
         // The clock shows no status, so poll only while a details view is open.
         setInterval(() => {
             if (view === 'tasks') loadAgenda(); // cheap: the service caches Google's answer for 5 minutes
-            else if (view !== 'clock' && Date.now() - polled >= 4500) refresh();
+            else if ((view === 'storage' || view === 'system') && Date.now() - polled >= 4500) refresh();
         }, 5000);
 
         // --- Google Tasks and Calendar (read-only) ---
@@ -431,6 +514,210 @@
             loadingAgenda = false;
         }
 
+        // --- Timer, stopwatch and Pomodoro ---
+        // Times are kept as timestamps, so a late tick never makes them drift.
+        // shortcut: a page reload clears them; keep them in monitor.py if that matters.
+        const MINUTE = 60000;
+        const PHASES = { focus: [25, 'Focus'], short: [5, 'Short break'], long: [15, 'Long break'] };
+        const clocks = {
+            timer: { total: 5 * MINUTE, left: 5 * MINUTE, end: null },
+            pomo: { phase: 'focus', round: 1, total: 25 * MINUTE, left: 25 * MINUTE, end: null },
+            watch: { total: 0, since: null }
+        };
+        let mode = 'timer';
+        const running = name => name === 'watch' ? clocks.watch.since !== null : clocks[name].end !== null;
+        const left = c => c.end === null ? c.left : Math.max(0, c.end - Date.now());
+        const elapsed = () => clocks.watch.total + (clocks.watch.since === null ? 0 : Date.now() - clocks.watch.since);
+        function timerBusy() {
+            return ['timer', 'pomo', 'watch'].some(running)
+                || clocks.timer.left < clocks.timer.total || clocks.pomo.left < clocks.pomo.total;
+        }
+        function digits(ms, up) {
+            const s = up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
+            const two = n => String(n).padStart(2, '0');
+            const h = Math.floor(s / 3600);
+            return `${h ? h + ':' : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+        }
+        function setPhase(phase, round) {
+            const total = PHASES[phase][0] * MINUTE;
+            Object.assign(clocks.pomo, { phase, round, total, left: total, end: null });
+        }
+        function nextPhase() {
+            const p = clocks.pomo;
+            if (p.phase === 'focus') setPhase(p.round % 4 === 0 ? 'long' : 'short', p.round);
+            else setPhase('focus', p.phase === 'long' ? 1 : p.round + 1);
+        }
+        function drawTimer() {
+            const c = clocks[mode];
+            const text = mode === 'watch' ? digits(elapsed(), true) : digits(left(c), false);
+            if ($('digits').textContent !== text) $('digits').textContent = text;
+            $('phase').textContent = mode === 'pomo' ? `${PHASES[c.phase][1]}, round ${c.round} of 4` : '';
+            $('start').textContent = running(mode) ? 'Pause' : (mode === 'watch' ? c.total > 0 : c.left < c.total) ? 'Resume' : 'Start';
+            $('adjust').style.visibility = mode === 'timer' ? 'visible' : 'hidden';
+            $('skip').hidden = mode !== 'pomo';
+            document.querySelectorAll('#modes .btn').forEach(b => {
+                b.classList.toggle('on', b.dataset.mode === mode);
+                b.setAttribute('aria-pressed', b.dataset.mode === mode);
+            });
+            // A countdown running in the background shows in its tab.
+            const active = running('timer') ? clocks.timer : running('pomo') ? clocks.pomo : null;
+            const tab = active ? digits(left(active), false) : 'Timer';
+            if ($('timer-tab').textContent !== tab) $('timer-tab').textContent = tab;
+        }
+
+        let beeper = null, audio = null;
+        function beep() {
+            try {
+                audio = audio || new AudioContext();
+                [0, .25, .5].forEach(at => {
+                    const tone = audio.createOscillator(), volume = audio.createGain();
+                    tone.frequency.value = 880;
+                    volume.gain.value = .3;
+                    tone.connect(volume).connect(audio.destination);
+                    tone.start(audio.currentTime + at);
+                    tone.stop(audio.currentTime + at + .15);
+                });
+            } catch (e) { /* no sound output: the flashing screen is the alert */ }
+        }
+        function ring(message) {
+            $('alarm-text').textContent = message;
+            $('alarm').classList.add('on');
+            $('alarm-stop').focus();
+            wake(true);
+            beep();
+            clearInterval(beeper);
+            let times = 0;
+            beeper = setInterval(() => { wake(); if (++times < 30) beep(); }, 2000); // sound stops after a minute
+        }
+        $('alarm-stop').addEventListener('click', () => { clearInterval(beeper); $('alarm').classList.remove('on'); armReturn(); });
+
+        setInterval(() => {
+            for (const name of ['timer', 'pomo']) {
+                const c = clocks[name];
+                if (c.end === null || left(c) > 0) continue;
+                if (name === 'timer') {
+                    Object.assign(c, { end: null, left: c.total });
+                    ring('Time is up');
+                } else {
+                    const was = PHASES[c.phase][1];
+                    nextPhase();
+                    ring(`${was} finished. Next: ${PHASES[clocks.pomo.phase][1].toLowerCase()}`);
+                }
+            }
+            drawTimer();
+        }, 250);
+
+        $('view-timer').addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            const c = clocks[mode];
+            if (b.dataset.mode) mode = b.dataset.mode;
+            else if (b.dataset.add) {
+                const add = b.dataset.add * MINUTE;
+                if (c.end !== null) c.end = Math.max(Date.now() + 1000, c.end + add);
+                else {
+                    const fresh = c.left === c.total;
+                    c.left = Math.min(999 * MINUTE, Math.max(MINUTE, c.left + add));
+                    if (fresh || c.left > c.total) c.total = c.left;
+                }
+            } else if (b.id === 'start') {
+                if (mode === 'watch') {
+                    if (c.since === null) c.since = Date.now();
+                    else Object.assign(c, { total: elapsed(), since: null });
+                } else if (c.end === null) c.end = Date.now() + c.left;
+                else Object.assign(c, { left: left(c), end: null });
+            } else if (b.id === 'reset') {
+                if (mode === 'watch') Object.assign(c, { total: 0, since: null });
+                else if (mode === 'pomo') setPhase('focus', 1);
+                else Object.assign(c, { left: c.total, end: null });
+            } else if (b.id === 'skip') nextPhase();
+            drawTimer();
+            armReturn();
+        });
+        drawTimer();
+
+        // --- Brightness and night mode (applied by monitor.py) ---
+        let screen = null;
+        const post = (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+        const timeOfDay = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m >= 720 ? 'PM' : 'AM'}`;
+        function drawScreen() {
+            for (const key of ['day', 'night']) $(`set-${key}`).textContent = `${screen[key]}%`;
+            for (const key of ['start', 'end']) $(`set-${key}`).textContent = timeOfDay(screen[key]);
+            $('schedule').textContent = screen.schedule ? 'On' : 'Off';
+            $('schedule').classList.toggle('on', screen.schedule);
+            $('schedule').setAttribute('aria-pressed', screen.schedule);
+            $('screen-note').textContent = !screen.available ? 'This screen does not allow brightness changes.'
+                : screen.isNight ? 'Night mode is active. Touching the screen brightens it for 30 seconds.' : '';
+        }
+        async function sendDisplay(changes) {
+            try {
+                const r = changes ? await post('/api/display', changes) : await fetch('/api/display', { signal: AbortSignal.timeout(8000) });
+                if (!r.ok) throw new Error(r.status);
+                screen = await r.json();
+                drawScreen();
+            } catch (e) { $('screen-note').textContent = 'Screen settings unavailable'; }
+        }
+        // Percent steps are finer near the dark end.
+        const nextPercent = (v, up) => { const step = up ? (v < 10 ? 1 : 10) : (v <= 10 ? 1 : 10); return up ? v + step : v - step; };
+        $('view-screen').addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b || !screen) return;
+            armReturn();
+            if (b.id === 'schedule') return sendDisplay({ schedule: !screen.schedule });
+            const key = b.dataset.set, up = b.dataset.step === '1';
+            const value = key === 'start' || key === 'end'
+                ? (screen[key] + (up ? 30 : 1410)) % 1440
+                : Math.min(100, Math.max(1, nextPercent(screen[key], up)));
+            screen[key] = value; // so that quick taps add up
+            sendDisplay({ [key]: value });
+        });
+        $('screen-button').addEventListener('click', () => showView(view === 'screen' ? 'clock' : 'screen'));
+
+        let woken = 0;
+        function wake(now) {
+            if (!now && Date.now() - woken < 5000) return;
+            woken = Date.now();
+            post('/api/wake', {}).catch(() => {});
+        }
+        document.addEventListener('pointerdown', () => wake());
+
+        // --- Power menu (always asks twice) ---
+        const POWER = { poweroff: ['Shut down', 'Wait for the green light to stop blinking before unplugging.'],
+                        reboot: ['Restart', 'The clock comes back in about a minute.'] };
+        let chosen = null, powerTimer;
+        function drawPower(note) {
+            $('power-title').textContent = chosen ? `${POWER[chosen][0]} the Pi?` : 'Power';
+            $('power-note').textContent = note || 'Finish any file copies first.';
+            document.querySelectorAll('[data-power]').forEach(b => { b.hidden = chosen !== null; });
+            $('power-yes').hidden = chosen === null;
+            if (chosen) $('power-yes').textContent = `Yes, ${POWER[chosen][0].toLowerCase()}`;
+        }
+        function closePower() { clearTimeout(powerTimer); $('power').classList.remove('on'); armReturn(); }
+        $('power-button').addEventListener('click', () => {
+            chosen = null;
+            drawPower();
+            $('power-yes').disabled = false;
+            $('power').classList.add('on');
+            powerTimer = setTimeout(closePower, 30000);
+        });
+        $('power-cancel').addEventListener('click', closePower);
+        document.querySelectorAll('[data-power]').forEach(b => b.addEventListener('click', () => {
+            chosen = b.dataset.power;
+            drawPower();
+        }));
+        $('power-yes').addEventListener('click', async () => {
+            clearTimeout(powerTimer);
+            $('power-yes').disabled = true;
+            drawPower(POWER[chosen][1]);
+            let error = 'No answer from the Pi. Nothing may have happened.';
+            try {
+                const r = await post('/api/power', { action: chosen });
+                if (r.ok) error = (await r.json()).error;
+            } catch (e) { /* the message above stands */ }
+            if (error) { drawPower(error); $('power-yes').disabled = false; }
+        });
+
         // --- Interaction ---
         document.addEventListener('contextmenu', event => event.preventDefault());
         document.addEventListener('dragstart', event => event.preventDefault());
@@ -440,7 +727,7 @@
         document.addEventListener('pointerdown', e => { start = e; swiped = false; });
         document.addEventListener('pointercancel', () => { start = null; });
         document.addEventListener('pointerup', e => {
-            if (!start) return;
+            if (!start || document.querySelector('#alarm.on, #power.on')) return;
             const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
             start = null;
             if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) {
@@ -456,7 +743,7 @@
         let lastTapTimestamp = 0;
         document.body.addEventListener('click', (e) => {
             // Ignore double-tap fullscreen toggle on tabs and buttons
-            if (e.target.closest('nav, button')) return;
+            if (e.target.closest('nav, button, #alarm, #power, #view-timer, #view-screen')) return;
 
             const now = Date.now();
             if (now - lastTapTimestamp > 0 && now - lastTapTimestamp < 300) {

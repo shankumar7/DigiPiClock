@@ -6,6 +6,10 @@ A digital clock and NAS status screen for a Raspberry Pi 4 with the official 800
 - **Clock:** large 12-hour time and date over a rotating photo wallpaper.
 - **Tasks:** open Google Tasks, which you can tick off (with undo), and the next 7 days of your
   primary Google Calendar (read-only).
+- **Timer:** countdown, stopwatch and Pomodoro (25/5, long break after 4), with a flashing alert and
+  a beep if a speaker is connected.
+- **Screen (sun button):** day brightness and a night schedule; a touch brightens it for 30 seconds.
+- **Power (in System):** shut down or restart from the screen, with a confirmation step.
 - **Storage:** free and used space and mount state of two USB drives (Samba shares `USB1`, `USB2`).
 - **System:** CPU temperature, power state, CPU, memory, network, uptime and NAS services.
 - Swipe or tap to change view; detail views return to the clock after 60 seconds.
@@ -16,6 +20,7 @@ A digital clock and NAS status screen for a Raspberry Pi 4 with the official 800
 | `index.html` | The whole interface (no build step) |
 | `monitor.py` | Serves the page and live status on `127.0.0.1:8080` (Python standard library) |
 | `google_agenda.py` | Google sign-in, Tasks (view and tick off) and read-only Calendar |
+| `display.py` | Backlight brightness and night schedule |
 | `kiosk.sh` | Opens Chromium fullscreen; restarted by `lwrespawn` |
 | `setup/` | NAS and dashboard install scripts |
 | `server.py` | Old media-command server for a second machine; the page no longer calls it |

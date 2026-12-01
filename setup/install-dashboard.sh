@@ -4,6 +4,7 @@ set -eu
 dir=$(cd "$(dirname "$0")/.." && pwd)
 python3 "$dir/monitor.py" --selftest
 python3 "$dir/google_agenda.py" --selftest
+python3 "$dir/display.py" --selftest
 mkdir -p ~/.config/systemd/user ~/.config/labwc
 cat > ~/.config/systemd/user/digipi-monitor.service <<U
 [Unit]

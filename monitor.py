@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Local dashboard service: serves index.html and /api/status on 127.0.0.1 only."""
-import json, os, subprocess, sys, time
+import json, os, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import display
 import google_agenda
 
 PORT = 8080
@@ -122,6 +123,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = read(PAGE).encode(), 'text/html; charset=utf-8'
         elif self.path == '/api/status':
             body, kind = json.dumps(status()).encode(), 'application/json'
+        elif self.path == '/api/display':
+            body, kind = json.dumps(display.apply()).encode(), 'application/json'
         elif self.path == '/api/agenda':
             body, kind = json.dumps(google_agenda.agenda()).encode(), 'application/json'
         else:
@@ -137,29 +140,57 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        # Only this page may change tasks: Host and Origin must match, and the JSON type
+        # Only this page may change things: Host and Origin must match, and the JSON type
         # forces a preflight (which is never answered) for any other website.
         hosts = (f'127.0.0.1:{PORT}', f'localhost:{PORT}')
         if (self.headers.get('Host') not in hosts
                 or self.headers.get('Origin') not in [f'http://{h}' for h in hosts]
                 or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
-        if self.path != '/api/task':
+        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
             if not 0 < length <= 2000:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
-            args = data['listId'], data['id'], data['done']
-            if [type(a) for a in args] != [str, str, bool]:
+            if not isinstance(data, dict):
                 raise ValueError
+            if self.path == '/api/task':
+                args = data['listId'], data['id'], data['done']
+                if [type(a) for a in args] != [str, str, bool]:
+                    raise ValueError
+                result = {'error': google_agenda.set_done(*args)}
+            elif self.path == '/api/display':
+                result = display.change(data)
+            elif self.path == '/api/power':
+                result = {'error': power(data['action'])}
+            else:
+                result = display.wake()
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
-        self.reply(json.dumps({'error': google_agenda.set_done(*args)}).encode(), 'application/json')
+        except OSError:
+            return self.send_error(500)
+        self.reply(json.dumps(result).encode(), 'application/json')
 
     def log_message(self, *args):
         pass
+
+
+POWER_ACTIONS = ('poweroff', 'reboot')
+
+
+def power(action, call=subprocess.run):
+    """Shut down or restart cleanly, which also unmounts the drives. None on success."""
+    if action not in POWER_ACTIONS:
+        raise ValueError(action)
+    try:
+        # logind allows the signed-in desktop user to do this without a password.
+        if call(['systemctl', action], capture_output=True, timeout=15).returncode == 0:
+            return None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return 'The Pi refused. Use the desktop menu or SSH.'
 
 
 def selftest():
@@ -168,6 +199,16 @@ def selftest():
     entry = {'/': ['UUID=no-such-uuid', '/', 'vfat', 'rw']}
     gone = drive('X', '/', entry, entry)
     assert not gone['connected'] and 'total' not in gone, 'absent device must report no sizes'
+    sent = []
+    ok = lambda cmd, **kw: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0)
+    assert power('reboot', ok) is None and sent == [['systemctl', 'reboot']]
+    for bad in ('halt', '--force', ''):
+        try:
+            power(bad, ok)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    assert len(sent) == 1
     json.dumps(status())
     print('selftest ok')
 
@@ -176,4 +217,6 @@ if __name__ == '__main__':
     if '--selftest' in sys.argv:
         selftest()
     else:
-        ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+        threading.Thread(target=display.run, daemon=True).start()
+        server.serve_forever()
