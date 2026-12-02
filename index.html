@@ -303,6 +303,15 @@
         #power { display: flex; opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
         #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
 
+        /* ---- Bottle green, ivory and brass everywhere except the clock face, as in the phone app ---- */
+        body.detail, #power, #alarm {
+            --ink: #f2ede1; --soft: #aeb6ab; --ground: #0c1310; --surface: #151f1a; --raise: #212e27;
+            --line: #31423a; --accent: #c9aa71; --on-accent: #171207; --ok: #93bf9c; --warn: #dfa35a; --bad: #d9806b; color: var(--ink); }
+        body.detail :is(.list, #fan, #tv, #desk, #heat, #facts, #services, .drive:not(.out), .setting, .segmented) { box-shadow: 0 0 0 1px rgba(201, 170, 113, .18); }
+        body.detail #dock { box-shadow: 0 0 0 1px rgba(201, 170, 113, .24), 0 14px 28px -12px rgba(0, 0, 0, .75); }
+        body.detail :is(.list li + li:not(.more):not(.note), #facts > div + div) { border-top-color: rgba(201, 170, 113, .14); }
+        #power { background: rgba(12, 19, 16, .97); }
+
         @media (prefers-reduced-motion: reduce) {
             .wallpaper { transform: none !important; }
             *, *::before, *::after { animation: none !important; transition: none !important; }
