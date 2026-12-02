@@ -7,170 +7,212 @@
     <link rel="icon" href="data:,">
     <style>
         :root {
-            --ink: #f6f5f1; --soft: #c9ccd1; --panel: rgba(10, 13, 17, 0.84); --track: rgba(246, 245, 241, 0.18);
-            --ok: #5fe0a0; --warn: #ffc54d; --bad: #ff7a70; --edge: 28px;
+            --ink: #f4f6f8; --soft: #b6c0cc; --ground: #090c10; --surface: #151b23; --raise: #232c38;
+            --line: #2a3441; --accent: #8fd6ff; --on-accent: #06131c; --ok: #5fe0a0; --warn: #ffc54d; --bad: #ff7a70;
+            --edge: 20px; --gap: 12px; --r: 16px; --r-big: 22px;
+            --ease: cubic-bezier(.23, 1, .32, 1); --fast: 140ms; --med: 220ms;
+            --digits: 'URW Gothic', 'Century Gothic', Futura, sans-serif;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none;
             -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
             touch-action: none; /* gestures are handled below; no browser zoom, scroll or back-swipe */ }
-        body, html { width: 100%; height: 100%; overflow: hidden; background: #0a0d11; color: var(--ink);
+        body, html { width: 100%; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink);
             font-family: Inter, -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
+        button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+        button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+        [hidden] { display: none !important; }
 
-        /* Wallpaper: shown sharp. A flat scrim keeps text readable and costs far less than blur on a fanless Pi. */
-        #wallpaper-container { position: fixed; inset: 0; }
+        /* The photo is the clock face. Detail views dim it almost out; no blur, to spare a fanless Pi. */
+        #wallpaper-container, #scrim, #veil { position: fixed; inset: 0; }
         .wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2s ease; }
         .wallpaper.active { opacity: 1; }
         .wallpaper:not([src]), .wallpaper[src=""] { visibility: hidden; }
-        #scrim { position: fixed; inset: 0; transition: background-color .2s;
-            background: linear-gradient(rgba(6, 8, 11, .5), rgba(6, 8, 11, 0) 45%) rgba(6, 8, 11, .42); }
-        body.detail #scrim { background-color: rgba(6, 8, 11, .8); }
+        #scrim { background: linear-gradient(to top, rgba(5, 8, 12, .86), rgba(5, 8, 12, .5) 55%, rgba(5, 8, 12, .2) 85%); }
+        #veil { background: var(--ground); opacity: 0; transition: opacity var(--med) var(--ease); }
+        body.detail #veil { opacity: .92; }
 
-        #ui-layer { position: relative; height: 100%; display: flex; flex-direction: column; }
-        header { display: flex; align-items: center; justify-content: space-between; padding: 14px var(--edge) 0; height: 66px; flex: none; }
-        #date { font-size: 1.5rem; font-weight: 500; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
-        nav { display: flex; background: var(--panel); border-radius: 26px; padding: 3px; }
-        nav button { font: 500 1rem Inter, sans-serif; min-width: 44px; color: var(--soft); background: none; border: 0; border-radius: 23px;
-            height: 46px; padding: 0 11px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
-        nav button.on { background: var(--ink); color: #0a0d11; }
-        nav button:hover:not(.on) { color: var(--ink); }
-        nav button:active { transform: scale(.95); }
-        nav button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+        #ui-layer { position: relative; height: 100%; }
+        header { position: absolute; inset: 0 0 auto 0; height: 60px; padding: 0 var(--edge); display: flex; align-items: center; justify-content: space-between;
+            opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity var(--med) var(--ease), transform var(--med) var(--ease); }
+        body.detail header { opacity: 1; transform: none; }
+        #title { font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; }
+        #now { display: flex; align-items: baseline; gap: 12px; color: var(--soft); font-size: 1.05rem; }
+        #mini-time { font: 600 1.75rem var(--digits); color: var(--ink); }
 
-        .controls { display: flex; align-items: center; gap: 8px; }
-        #screen-button { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--panel); color: var(--ink); cursor: pointer; display: grid; place-items: center; }
-        #screen-button.on { background: var(--ink); color: #0a0d11; }
-        #screen-button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+        main { position: absolute; inset: 60px 0 88px 0; }  /* dock 66 + 10 below + 12 above */
+        .view { position: absolute; inset: 0; display: none; flex-direction: column; padding: 0 var(--edge); }
+        .view.on { display: flex; animation: arrive var(--med) var(--ease); }
+        @keyframes arrive { from { opacity: 0; transform: translateX(var(--from, 20px)); } }
 
-        main { flex: 1; min-height: 0; position: relative; }
-        .view { position: absolute; inset: 0; display: none; flex-direction: column; }
-        .view.on { display: flex; animation: arrive .22s cubic-bezier(.16, 1, .3, 1); }
-        @keyframes arrive { from { opacity: .2; transform: translateX(var(--from, 24px)); } }
-        @media (prefers-reduced-motion: reduce) { .view.on { animation: none; } .wallpaper { transition: none; } }
+        /* Dock: always there on detail views; on the clock it appears when you tap. */
+        #dock { position: absolute; left: var(--edge); right: var(--edge); bottom: 10px; height: 66px; display: grid; grid-template-columns: repeat(7, 1fr);
+            background: var(--surface); border-radius: var(--r-big); z-index: 3; transition: transform 260ms var(--ease), opacity 260ms var(--ease), visibility 0s; }
+        body:not(.detail):not(.dock-open) #dock { transform: translateY(90px); opacity: 0; visibility: hidden; transition: transform 260ms var(--ease), opacity 260ms var(--ease), visibility 0s 260ms; }
+        #ink { position: absolute; top: 5px; bottom: 5px; left: 0; width: calc(100% / 7); padding: 0 5px; transition: transform 260ms var(--ease); }
+        #ink::after { content: ''; display: block; height: 100%; background: var(--accent); border-radius: var(--r); }
+        .tab { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+            color: var(--soft); font-size: .82rem; font-weight: 600; transition: color var(--fast), transform var(--fast) var(--ease); }
+        .tab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .tab.on { color: var(--on-accent); }
+        .tab:active { transform: scale(.93); }
 
         /* Clock */
-        #time-row { flex: 1; display: flex; align-items: center; justify-content: center; gap: 18px;
-            font-family: 'URW Gothic', 'Century Gothic', Futura, sans-serif; text-shadow: 0 4px 28px rgba(0, 0, 0, .55); }
-        #clock { font-size: 220px; font-weight: 600; line-height: 1; letter-spacing: -6px; }
-        #side { display: flex; flex-direction: column; gap: 4px; line-height: 1; }
-        #seconds { font-size: 68px; color: var(--soft); }
-        #ampm { font-size: 48px; font-weight: 600; }
-        .bar { position: relative; height: 8px; border-radius: 4px; background: var(--track); margin-top: 6px; overflow: hidden; }
-        .bar i { position: absolute; inset: 0 auto 0 0; background: currentColor; border-radius: 4px; }
+        #view-clock { top: -60px; bottom: -88px; justify-content: flex-end; padding: 0 32px 32px; gap: 28px; text-shadow: 0 3px 24px rgba(0, 0, 0, .6); transition: transform 260ms var(--ease); }
+        body.dock-open:not(.detail) #view-clock { transform: translateY(-60px); }
+        #date { font-size: 2rem; font-weight: 500; letter-spacing: -.01em; line-height: 1.2; margin-left: 8px; }
+        #time-row { display: flex; align-items: flex-end; gap: 20px; font-family: var(--digits); }
+        /* URW Gothic digits are .75em tall; with line-height 1 a .76em box holds them exactly, with nothing spilling up. */
+        #clock { font-size: 208px; font-weight: 600; line-height: 1; height: .76em; letter-spacing: -.02em; }
+        #clock.roll { animation: roll 360ms var(--ease); }
+        @keyframes roll { from { opacity: .25; transform: translateY(14px); } }
+        #side { height: 158px; display: flex; flex-direction: column; justify-content: space-between; }
+        #ampm { font-size: 46px; font-weight: 600; line-height: 1; height: .76em; color: var(--accent); }
+        #seconds { font-size: 66px; line-height: 1; height: .76em; color: var(--soft); }
+        #running { position: absolute; top: 20px; right: 20px; min-height: 52px; padding: 0 18px; display: flex; align-items: center; gap: 10px;
+            background: var(--surface); border-radius: var(--r); font: 600 1.5rem var(--digits); text-shadow: none; }
+        #running::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+
+        /* Shared controls */
+        .btn { font-size: 1.05rem; font-weight: 600; background: var(--raise); border-radius: var(--r); min-width: 76px; min-height: 52px; padding: 0 20px;
+            display: inline-flex; align-items: center; justify-content: center; transition: transform var(--fast) var(--ease), background-color var(--fast), color var(--fast); }
+        .btn.main, .btn.on { background: var(--accent); color: var(--on-accent); }
+        .btn:active, .tick:active svg, .level:active, #running:active { transform: scale(.95); }
+        .buttons { display: flex; justify-content: center; gap: 10px; }
+        .segmented { display: flex; gap: 4px; padding: 4px; background: var(--surface); border-radius: var(--r-big); }
+        .segmented .btn { background: none; min-height: 44px; }
+        .segmented .btn.on { background: var(--accent); }
+        .bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+        .bar i { position: absolute; inset: 0; background: currentColor; transform-origin: left; }
         .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
-        .dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; flex: none; }
+        .dot { width: 11px; height: 11px; border-radius: 50%; background: currentColor; flex: none; }
 
         /* Tasks */
-        #agenda { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 0; }
-        .list { background: var(--panel); border-radius: 14px; padding: 14px 20px; min-width: 0; overflow: hidden; }
-        .list h2 { font-size: 1.3rem; font-weight: 700; margin-bottom: 4px; }
+        #agenda { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: var(--edge); }
+        .list { min-width: 0; overflow: hidden; }
+        .list + .list { border-left: 1px solid var(--line); padding-left: 20px; }
+        .list h2 { font-size: .95rem; font-weight: 600; color: var(--soft); height: 28px; }
         .list ul { list-style: none; }
-        .list li { height: 52px; display: flex; flex-direction: column; justify-content: center; border-top: 1px solid var(--track); }
-        .list li:first-child { border-top: 0; }
-        .list li b { font-size: 1.1rem; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-        .list li small { font-size: .9rem; color: var(--soft); }
-        .list li small.bad, .list li small.warn { font-weight: 600; }
-        .list li small.bad { color: var(--bad); } .list li small.warn { color: var(--warn); }
-        .list li.note { height: auto; padding: 8px 0; font-size: 1.05rem; line-height: 1.4; color: var(--soft); }
-        #tasks li.task { display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; column-gap: 10px; }
-        .tick { grid-row: 1 / 3; align-self: center; width: 44px; height: 44px; background: none; border: 0; cursor: pointer; display: grid; place-items: center; color: #0a0d11; }
-        .tick svg { width: 30px; height: 30px; border: 2px solid var(--soft); border-radius: 50%; transition: background-color .15s, transform .1s; }
-        .tick path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
-        .tick:active svg { transform: scale(.88); }
-        .tick:focus-visible { outline: 3px solid var(--warn); border-radius: 50%; }
+        .list li { height: 50px; display: grid; align-content: center; column-gap: 12px; grid-template-rows: auto auto; }
+        .list li b { font-size: 1.08rem; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+        .list li small { font-size: .88rem; color: var(--soft); }
+        .list li small.bad { color: var(--bad); font-weight: 600; } .list li small.warn { color: var(--warn); font-weight: 600; }
+        li.event { grid-template-columns: 44px minmax(0, 1fr); }
+        .day { grid-row: 1 / 3; align-self: center; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 42px; background: var(--surface); border-radius: 12px; line-height: 1.05; }
+        .day b { font: 600 1.2rem var(--digits); } .day small { font-size: .72rem !important; }
+        li.task { grid-template-columns: 44px minmax(0, 1fr); }
+        .tick { grid-row: 1 / 3; align-self: center; width: 44px; height: 44px; display: grid; place-items: center; color: var(--on-accent); }
+        .tick svg { width: 30px; height: 30px; border: 2px solid var(--soft); border-radius: 50%; transition: background-color var(--fast), transform var(--fast) var(--ease); }
+        .tick path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; transition: stroke-dashoffset 260ms var(--ease); }
         .task.done .tick svg { background: var(--ok); border-color: var(--ok); }
-        .task.done .tick path { opacity: 1; }
+        .task.done .tick path { stroke-dashoffset: 0; }
         .task.done b { text-decoration: line-through; color: var(--soft); }
-        .list li.more { height: 30px; font-size: .95rem; color: var(--soft); }
-        #synced { height: 36px; flex: none; text-align: center; font-size: .9rem; line-height: 36px; color: var(--soft); }
+        .list li.note { display: block; height: auto; padding: 8px 0; font-size: 1.05rem; line-height: 1.45; color: var(--soft); }
+        .list li.more { display: block; height: 22px; font-size: .88rem; color: var(--soft); }
+        #synced { height: 22px; flex: none; text-align: center; font-size: .85rem; color: var(--soft); }
         #synced.warn { color: var(--warn); font-weight: 600; }
 
-        /* Timer and screen settings */
-        .btn { font: 600 1.15rem Inter, sans-serif; color: var(--ink); background: var(--panel); border: 0; border-radius: 28px; min-width: 76px; height: 56px; padding: 0 22px; cursor: pointer; transition: transform .1s; }
-        .btn.main, .btn.on { background: var(--ink); color: #0a0d11; }
-        .btn:active, #screen-button:active { transform: scale(.94); }
-        .btn:focus-visible, #screen-button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
-        .buttons { display: flex; justify-content: center; gap: 10px; }
-        #modes { padding-top: 14px; } #modes .btn { height: 48px; }
-        #readout { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-        #digits { font: 600 150px/1 'URW Gothic', 'Century Gothic', Futura, sans-serif; text-shadow: 0 4px 28px rgba(0, 0, 0, .55); }
-        #phase { font-size: 1.2rem; color: var(--soft); min-height: 1.6em; }
-        #adjust, #actions { padding-bottom: 14px; min-height: 70px; }
-        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 8px var(--edge) 6px; }
-        .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel); border-radius: 14px; padding: 5px 10px 5px 22px; min-height: 66px; font-size: 1.15rem; font-weight: 600; }
-        .setting .btn { background: var(--track); min-width: 56px; padding: 0 16px; }
-        .setting .btn.on { background: var(--ink); }
-        .stepper { display: flex; align-items: center; gap: 8px; }
-        .stepper output { min-width: 104px; text-align: center; }
-        #screen-note { text-align: center; color: var(--soft); min-height: 1.3em; }
-        /* Extra darkness below what the backlight can do. Touches pass through it. */
-        #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
-        #alarm { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0a0d11; text-align: center; }
-        #alarm.on { display: flex; animation: flash 1s steps(1) infinite; }
-        #alarm h2 { font-size: 3.2rem; }
-        @keyframes flash { 50% { background: #5a4300; } }
-        @media (prefers-reduced-motion: reduce) { #alarm.on { animation: none; background: #5a4300; } }
-
-        #power { position: fixed; inset: 0; z-index: 9; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: rgba(10, 13, 17, .96); text-align: center; padding: 0 var(--edge); }
-        #power.on { display: flex; }
-        #power h2 { font-size: 2rem; }
-        #power p { font-size: 1.15rem; color: var(--soft); min-height: 1.5em; }
-        #power .btn { background: var(--track); } #power .btn.main { background: var(--ink); }
-
         /* Home */
-        #rooms { padding: 14px var(--edge) 0; justify-content: flex-start; } #rooms span { flex: 1; } #rooms .btn { height: 48px; }
-        #fan[hidden], #tv[hidden] { display: none; }
-        #tv { margin: auto var(--edge); background: var(--panel); border-radius: 14px; padding: 12px 18px 6px; }
-        #tv h2 { font-size: 1.3rem; display: flex; justify-content: space-between; }
-        #tv h2 span { font-size: 1.05rem; font-weight: 600; color: var(--soft); }
-        #tv .btn { background: var(--track); min-width: 0; height: 52px; padding: 0 6px; font-size: 1rem; border-radius: 16px; }
-        #remote { display: flex; gap: 18px; align-items: center; margin-top: 8px; }
-        #dpad { display: grid; grid-template-columns: repeat(3, 68px); grid-template-rows: repeat(3, 62px); gap: 6px; flex: none; }
-        #dpad .btn { height: 62px; }
-        #dpad .up { grid-area: 1 / 2; } #dpad .left { grid-area: 2 / 1; } #dpad .ok-key { grid-area: 2 / 2; } #dpad .right { grid-area: 2 / 3; } #dpad .down { grid-area: 3 / 2; }
-        #tv .keys { flex: 1; display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }
-        .keys .btn { grid-column: span 4; }
-        .keys .btn:first-child { grid-column: span 3; } .keys .btn:nth-child(2), .keys .btn:nth-child(3) { grid-column: span 3; } .keys .btn:nth-child(4) { grid-column: span 3; }
-        #tv-note { min-height: 1.5em; text-align: center; color: var(--soft); font-size: .95rem; margin-top: 4px; }
-        #fan { margin: auto var(--edge); background: var(--panel); border-radius: 14px; padding: 18px 22px 10px; display: flex; flex-direction: column; gap: 18px; }
-        #fan h2 { font-size: 1.75rem; display: flex; justify-content: space-between; align-items: baseline; }
-        #fan h2 span { font-size: 1.15rem; font-weight: 600; color: var(--soft); }
-        #fan .btn { background: var(--track); min-width: 130px; height: 64px; }
-        #speeds .btn { min-width: 0; flex: 1; font-size: 1.6rem; }
-        #fan .btn.main, #fan .btn.on { background: var(--ink); color: #0a0d11; }
-        #fan-note { min-height: 1.4em; text-align: center; color: var(--soft); }
+        #rooms { display: flex; justify-content: space-between; align-items: center; }
+        .scenes { display: flex; gap: 8px; }
+        #fan, #tv { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: var(--gap); background: var(--surface); border-radius: var(--r-big); padding: 12px 18px 4px; }
+        #fan h2, #tv h2 { font-size: 1.1rem; font-weight: 600; display: flex; justify-content: space-between; }
+        #fan h2 span, #tv h2 span { color: var(--accent); }
+        #fan-body { flex: 1; display: flex; gap: 18px; padding-top: 10px; min-height: 0; }
+        #fan-keys { display: flex; flex-direction: column; gap: 8px; width: 156px; }
+        #fan-keys .btn { flex: 1; }
+        /* Six rising columns: the height says the speed before the number does. */
+        #speeds { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+        .level { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; font: 600 1.5rem var(--digits); transition: transform var(--fast) var(--ease); }
+        .level::before, .level::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); border-radius: 12px; background: var(--raise); }
+        .level::after { background: var(--accent); transform: scaleY(0); transform-origin: bottom; transition: transform 260ms var(--ease); }
+        .level.lit::after { transform: scaleY(1); }
+        .level span { position: relative; z-index: 1; }
+        .level.lit { color: var(--on-accent); }
+        #fan-note, #tv-note { height: 22px; flex: none; text-align: center; color: var(--soft); font-size: .88rem; line-height: 22px; white-space: nowrap; overflow: hidden; }
+        #remote { flex: 1; display: flex; gap: 20px; align-items: center; min-height: 0; }
+        #dpad { position: relative; width: 204px; height: 204px; flex: none; border-radius: 50%; background: var(--raise); }
+        #dpad button { position: absolute; width: 68px; height: 68px; display: grid; place-items: center; border-radius: 50%; transition: background-color var(--fast); }
+        #dpad button:active { background: var(--line); }
+        #dpad svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+        #dpad .up { left: 68px; top: 0; } #dpad .down { left: 68px; bottom: 0; } #dpad .left { left: 0; top: 68px; } #dpad .right { right: 0; top: 68px; }
+        #dpad .ok-key { left: 66px; top: 66px; width: 72px; height: 72px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 1.1rem; }
+        #dpad .ok-key:active { background: var(--ink); }
+        .keys { flex: 1; display: grid; grid-template-columns: repeat(12, 1fr); grid-auto-rows: 62px; gap: 8px; }
+        .keys .btn { grid-column: span 3; min-width: 0; padding: 0 4px; font-size: .98rem; }
+        .keys .third { grid-column: span 4; }
 
-        /* Storage */
-        #drives { flex: 1; display: grid; grid-template-rows: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 20px; }
-        .drive { background: var(--panel); border-radius: 14px; padding: 16px 22px; display: flex; flex-direction: column; justify-content: center; }
-        .row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; white-space: nowrap; }
-        .drive h2 { font-size: 1.75rem; font-weight: 700; }
-        .state { display: inline-flex; align-items: center; gap: 8px; font-size: 1.05rem; font-weight: 600; margin-left: 14px; }
-        .free { font-size: 2.4rem; font-weight: 600; } .free small { font-size: 1.05rem; font-weight: 500; color: var(--soft); }
-        .drive .bar { height: 18px; border-radius: 9px; margin: 12px 0 10px; flex: none; }
-        .drive .bar i { border-radius: 9px; }
-        .meta { font-size: 1rem; color: var(--soft); }
-        .help { font-size: 1.15rem; margin-top: 10px; color: var(--soft); }
+        /* Timer */
+        #view-timer { align-items: center; }
+        #readout { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding-top: 6px; }
+        #digits { font: 600 112px/1 var(--digits); height: .76em; letter-spacing: -.02em; }
+        #progress { width: 460px; height: 6px; color: var(--accent); }
+        #progress i { transition: transform 260ms linear; }
+        #phase { font-size: 1.05rem; color: var(--soft); height: 1.4em; }
+        #adjust { margin-bottom: var(--gap); } #adjust .btn { min-height: 44px; background: var(--surface); }
+        #actions { padding-bottom: 0; } #actions .btn { min-width: 150px; min-height: 50px; }
+
+        /* Screen settings */
+        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+        .setting { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--r); padding: 3px 6px 3px 20px; height: 56px; font-size: 1.08rem; font-weight: 600; }
+        .setting .btn { min-height: 48px; min-width: 60px; }
+        .stepper { display: flex; align-items: center; gap: 6px; }
+        .stepper output { min-width: 108px; text-align: center; font: 600 1.25rem var(--digits); }
+        #screen-note { text-align: center; color: var(--soft); font-size: .85rem; height: 1.2em; }
+
+        /* Storage: each drive is a vessel that fills as it does. */
+        #drives { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); min-height: 0; }
+        .drive { position: relative; overflow: hidden; background: var(--surface); border-radius: var(--r-big); padding: 18px 22px; display: flex; flex-direction: column; }
+        .drive.out { background: none; border: 2px dashed var(--line); }
+        .fill { position: absolute; inset: 0; transform-origin: bottom; background: currentColor; opacity: .26; }
+        .view.on .fill { animation: pour 600ms var(--ease); }
+        @keyframes pour { from { transform: scaleY(0); } }
+        .drive > :not(.fill) { position: relative; }
+        .drive h2 { font-size: 1.5rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+        .state { display: inline-flex; align-items: center; gap: 8px; font-size: .95rem; font-weight: 600; }
+        .free { margin-top: auto; font: 600 3.4rem/1.05 var(--digits); white-space: nowrap; }
+        .free small { font: 500 1rem Inter, sans-serif; color: var(--soft); }
+        .meta { font-size: .95rem; color: var(--soft); line-height: 1.5; margin-top: 8px; }
+        .help { font-size: 1.1rem; line-height: 1.5; margin-top: auto; color: var(--soft); }
 
         /* System */
-        #system { flex: 1; display: grid; grid-template-columns: 300px 1fr; gap: 14px; padding: 16px var(--edge) 12px; min-height: 0; }
-        #heat, #facts { background: var(--panel); border-radius: 14px; }
-        #heat { padding: 18px 22px; display: flex; flex-direction: column; justify-content: center; }
-        #heat h2, #facts dt { font-size: 1rem; font-weight: 500; color: var(--soft); }
-        #heat .big { font: 600 96px/1.1 'URW Gothic', 'Century Gothic', Futura, sans-serif; }
-        #heat .bar { height: 14px; border-radius: 7px; margin: 12px 0 6px; }
-        #heat .scale { display: flex; justify-content: space-between; font-size: .85rem; color: var(--soft); }
-        #heat .power { margin-top: 18px; font-size: 1.15rem; font-weight: 600; }
-        #facts { padding: 6px 22px; display: flex; flex-direction: column; }
-        #facts > div { flex: 1; display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 12px; }
-        #facts > div + div { border-top: 1px solid var(--track); }
-        #facts dd { font-size: 1.15rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
-        #facts dd .bar { flex: 1; margin: 0; }
-        #facts dd span { font-weight: 500; }
-        #system-bar { display: flex; gap: 14px; margin: 0 var(--edge) 18px; }
-        #services { flex: 1; display: flex; align-items: center; justify-content: space-between; background: var(--panel); border-radius: 14px; padding: 0 20px; min-height: 56px; }
-        #services span { display: flex; align-items: center; gap: 9px; font-size: 1.05rem; font-weight: 600; }
+        #system { flex: 1; display: grid; grid-template-columns: 270px 1fr; gap: var(--edge); min-height: 0; }
+        #heat { background: var(--surface); border-radius: var(--r-big); padding: 16px 20px; display: flex; flex-direction: column; justify-content: center; }
+        #heat h2, #facts dt { font-size: .95rem; font-weight: 500; color: var(--soft); }
+        #heat .big { font: 600 88px/1 var(--digits); margin: 8px 0 4px; }
+        #heat .bar { height: 10px; margin: 10px 0 6px; }
+        #heat .scale { display: flex; justify-content: space-between; font-size: .8rem; color: var(--soft); }
+        #heat .power { margin-top: 14px; font-size: 1.05rem; font-weight: 600; }
+        #facts { display: flex; flex-direction: column; }
+        #facts > div { flex: 1; display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 12px; }
+        #facts > div + div { border-top: 1px solid var(--line); }
+        #facts dd { font-size: 1.05rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
+        #facts dd .bar { flex: 1; color: var(--accent) !important; }
+        #system-bar { display: flex; gap: var(--gap); padding-top: var(--gap); }
+        #services { flex: 1; display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--r); padding: 0 18px; min-height: 52px; }
+        #services span { display: flex; align-items: center; gap: 8px; font-size: .98rem; font-weight: 600; }
         #services b { font-weight: 500; color: var(--ink); }
-        #stale { position: fixed; left: var(--edge); right: var(--edge); bottom: 12px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; text-shadow: 0 1px 6px #000; }
+        #stale { position: fixed; left: var(--edge); right: var(--edge); bottom: 90px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; }
+
+        /* Overlays */
+        #power, #alarm { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 0 var(--edge); }
+        #power { z-index: 9; background: rgba(9, 12, 16, .97); }
+        #power.on, #alarm.on { display: flex; }
+        #power.on > * { animation: pop var(--med) var(--ease); }
+        @keyframes pop { from { opacity: 0; transform: scale(.96); } }
+        #power h2 { font-size: 2rem; }
+        #power p { font-size: 1.1rem; color: var(--soft); min-height: 1.5em; }
+        #alarm { z-index: 10; background: var(--ground); }
+        #alarm.on { animation: flash 1s steps(1) infinite; }
+        #alarm h2 { font-size: 3rem; }
+        #alarm .btn { min-width: 240px; min-height: 76px; font-size: 1.4rem; }
+        @keyframes flash { 50% { background: #5a4300; } }
+        /* Extra darkness below what the backlight can do. Touches pass through it. */
+        #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+            #alarm.on { background: #5a4300; }
+        }
     </style>
 </head>
 <body>
@@ -180,25 +222,18 @@
         <img class="wallpaper" id="bg-2" alt="">
     </div>
     <div id="scrim"></div>
+    <div id="veil"></div>
 
     <div id="ui-layer">
         <header>
-            <div id="date">Loading...</div>
-            <div class="controls">
-            <nav aria-label="Views">
-                <button data-view="clock" class="on" aria-current="page">Clock</button>
-                <button data-view="tasks">Tasks</button>
-                <button data-view="home">Home</button>
-                <button data-view="timer" id="timer-tab">Timer</button>
-                <button data-view="storage">Storage</button>
-                <button data-view="system">System</button>
-            </nav>
-            <button id="screen-button" aria-label="Screen brightness"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M19.100 4.900l-1.800 1.800M6.700 17.300l-1.800 1.800"/></svg></button>
-            </div>
+            <h1 id="title">Clock</h1>
+            <div id="now"><span id="mini-date"></span><span id="mini-time"></span></div>
         </header>
 
         <main>
             <section class="view on" id="view-clock" aria-label="Clock">
+                <button id="running" hidden aria-label="Open the running timer"></button>
+                <div id="date">Loading...</div>
                 <div id="time-row">
                     <div id="clock">00:00</div>
                     <div id="side"><div id="ampm">AM</div><div id="seconds">00</div></div>
@@ -214,27 +249,32 @@
             </section>
 
             <section class="view" id="view-home" aria-label="Home">
-                <div class="buttons" id="rooms">
-                    <button class="btn on" data-room="fan" aria-pressed="true">Fan</button>
-                    <button class="btn" data-room="tv" aria-pressed="false">TV</button>
-                    <span></span>
-                    <button class="btn" data-scene="study">Study</button>
-                    <button class="btn" data-scene="sleep">Sleep</button>
+                <div id="rooms">
+                    <div class="segmented">
+                        <button class="btn on" data-room="fan" aria-pressed="true">Fan</button>
+                        <button class="btn" data-room="tv" aria-pressed="false">TV</button>
+                    </div>
+                    <div class="scenes">
+                        <button class="btn" data-scene="study">Study</button>
+                        <button class="btn" data-scene="sleep">Sleep</button>
+                    </div>
                 </div>
                 <div id="fan">
                     <h2>Fan <span id="fan-state" role="status">Checking</span></h2>
-                    <div class="buttons" id="speeds">
-                        <button class="btn" data-speed="1" aria-label="Fan speed 1">1</button>
-                        <button class="btn" data-speed="2" aria-label="Fan speed 2">2</button>
-                        <button class="btn" data-speed="3" aria-label="Fan speed 3">3</button>
-                        <button class="btn" data-speed="4" aria-label="Fan speed 4">4</button>
-                        <button class="btn" data-speed="5" aria-label="Fan speed 5">5</button>
-                        <button class="btn" data-speed="6" aria-label="Fan speed 6">6</button>
-                    </div>
-                    <div class="buttons">
-                        <button class="btn main" data-fan="on">Turn on</button>
-                        <button class="btn" data-fan="off">Turn off</button>
-                        <button class="btn" data-fan="sleep">Sleep mode</button>
+                    <div id="fan-body">
+                        <div id="fan-keys">
+                            <button class="btn" data-fan="on">Turn on</button>
+                            <button class="btn" data-fan="off">Turn off</button>
+                            <button class="btn" data-fan="sleep">Sleep mode</button>
+                        </div>
+                        <div id="speeds">
+                            <button class="level" data-speed="1" style="--h:45%" aria-label="Fan speed 1" aria-pressed="false"><span>1</span></button>
+                            <button class="level" data-speed="2" style="--h:56%" aria-label="Fan speed 2" aria-pressed="false"><span>2</span></button>
+                            <button class="level" data-speed="3" style="--h:67%" aria-label="Fan speed 3" aria-pressed="false"><span>3</span></button>
+                            <button class="level" data-speed="4" style="--h:78%" aria-label="Fan speed 4" aria-pressed="false"><span>4</span></button>
+                            <button class="level" data-speed="5" style="--h:89%" aria-label="Fan speed 5" aria-pressed="false"><span>5</span></button>
+                            <button class="level" data-speed="6" style="--h:100%" aria-label="Fan speed 6" aria-pressed="false"><span>6</span></button>
+                        </div>
                     </div>
                     <p id="fan-note" role="status"></p>
                 </div>
@@ -242,23 +282,23 @@
                     <h2>TV <span id="tv-state" role="status">Checking</span></h2>
                     <div id="remote">
                         <div id="dpad">
-                            <button class="btn up" data-key="DPAD_UP" aria-label="Up">&#9650;</button>
-                            <button class="btn left" data-key="DPAD_LEFT" aria-label="Left">&#9664;</button>
-                            <button class="btn ok-key" data-key="DPAD_CENTER" aria-label="OK">OK</button>
-                            <button class="btn right" data-key="DPAD_RIGHT" aria-label="Right">&#9654;</button>
-                            <button class="btn down" data-key="DPAD_DOWN" aria-label="Down">&#9660;</button>
+                            <button class="up" data-key="DPAD_UP" aria-label="Up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+                            <button class="left" data-key="DPAD_LEFT" aria-label="Left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+                            <button class="ok-key" data-key="DPAD_CENTER" aria-label="OK">OK</button>
+                            <button class="right" data-key="DPAD_RIGHT" aria-label="Right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+                            <button class="down" data-key="DPAD_DOWN" aria-label="Down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
                         </div>
                         <div class="keys">
                             <button class="btn" data-key="POWER" aria-label="TV power">Power</button>
                             <button class="btn" data-key="HOME" aria-label="TV home">Home</button>
                             <button class="btn" data-key="BACK" aria-label="Back">Back</button>
-                            <button class="btn" data-key="MEDIA_PLAY_PAUSE" aria-label="Play or pause">Play / pause</button>
-                            <button class="btn" data-key="VOLUME_UP" aria-label="Volume up">Volume +</button>
-                            <button class="btn" data-key="VOLUME_DOWN" aria-label="Volume down">Volume &minus;</button>
-                            <button class="btn" data-key="VOLUME_MUTE" aria-label="Mute">Mute</button>
-                            <button class="btn" data-app="youtube">YouTube</button>
-                            <button class="btn" data-app="netflix">Netflix</button>
-                            <button class="btn" data-app="prime">Prime Video</button>
+                            <button class="btn" data-key="MEDIA_PLAY_PAUSE" aria-label="Play or pause">Play</button>
+                            <button class="btn third" data-key="VOLUME_DOWN" aria-label="Volume down">Volume &minus;</button>
+                            <button class="btn third" data-key="VOLUME_MUTE" aria-label="Mute">Mute</button>
+                            <button class="btn third" data-key="VOLUME_UP" aria-label="Volume up">Volume +</button>
+                            <button class="btn third" data-app="youtube" aria-label="YouTube">YouTube</button>
+                            <button class="btn third" data-app="netflix" aria-label="Netflix">Netflix</button>
+                            <button class="btn third" data-app="prime" aria-label="Prime Video">Prime Video</button>
                         </div>
                     </div>
                     <p id="tv-note" role="status"></p>
@@ -266,12 +306,12 @@
             </section>
 
             <section class="view" id="view-timer" aria-label="Timer">
-                <div class="buttons" id="modes">
+                <div class="segmented" id="modes">
                     <button class="btn on" data-mode="timer">Timer</button>
                     <button class="btn" data-mode="watch">Stopwatch</button>
                     <button class="btn" data-mode="pomo">Pomodoro</button>
                 </div>
-                <div id="readout"><div id="digits" role="timer">05:00</div><div id="phase"></div></div>
+                <div id="readout"><div id="digits" role="timer">05:00</div><div class="bar" id="progress" aria-hidden="true"><i></i></div><div id="phase"></div></div>
                 <div class="buttons" id="adjust">
                     <button class="btn" data-add="-1">&minus;1 min</button>
                     <button class="btn" data-add="1">+1 min</button>
@@ -303,6 +343,16 @@
                 <div id="system-bar"><div id="services"></div><button class="btn" id="power-button">Power</button></div>
             </section>
         </main>
+        <nav id="dock" aria-label="Views">
+            <div id="ink" aria-hidden="true"></div>
+            <button class="tab on" data-view="clock" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/></svg><span>Clock</span></button>
+            <button class="tab" data-view="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500l1.500 1.500L8.500 5M4 16.500l1.500 1.500 3-3M12 7h8M12 17h8"/></svg><span>Tasks</span></button>
+            <button class="tab" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6.500 9.500V20h11V9.500"/></svg><span>Home</span></button>
+            <button class="tab" data-view="timer" id="timer-tab-button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.500" r="7"/><path d="M12 13.500V10M9.500 3h5M12 3v3.500"/></svg><span id="timer-tab">Timer</span></button>
+            <button class="tab" data-view="storage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.500" width="16" height="6.500" rx="2"/><rect x="4" y="13" width="16" height="6.500" rx="2"/><path d="M8 7.800h.010M8 16.300h.010"/></svg><span>Storage</span></button>
+            <button class="tab" data-view="system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5"/></svg><span>System</span></button>
+            <button class="tab" id="screen-button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/></svg><span>Screen</span></button>
+        </nav>
         <div id="stale" role="status"></div>
         <div id="power" role="dialog" aria-modal="true" aria-labelledby="power-title">
             <h2 id="power-title"></h2><p id="power-note" role="status"></p>
@@ -340,6 +390,10 @@
             const newTimeStr = `${h}:${m}`;
             if (clockElement.textContent !== newTimeStr) {
                 clockElement.textContent = newTimeStr;
+                clockElement.classList.remove('roll');
+                void clockElement.offsetWidth; // restart the animation
+                clockElement.classList.add('roll');
+                document.getElementById('mini-time').textContent = `${newTimeStr} ${ampm}`;
             }
             if (secondsElement.textContent !== s) {
                 secondsElement.textContent = s;
@@ -353,9 +407,10 @@
             const monthName = months[now.getMonth()];
             const date = now.getDate();
             
-            const newDateStr = `${dayName.slice(0, 3)}, ${date} ${monthName.slice(0, 3)}`; // short: six tabs share the row
+            const newDateStr = `${dayName}, ${date} ${monthName}`;
             if (dateElement.textContent !== newDateStr) {
                 dateElement.textContent = newDateStr;
+                document.getElementById('mini-date').textContent = `${dayName.slice(0, 3)}, ${date} ${monthName.slice(0, 3)}`;
             }
             
             setTimeout(() => requestAnimationFrame(updateTime), 1000 - now.getMilliseconds()); // tick on the second boundary
@@ -403,18 +458,30 @@
         const views = ['clock', 'tasks', 'home', 'timer', 'storage', 'system'];
         let view = 'clock';
         let backTimer;
+        const TITLES = { clock: 'Clock', tasks: 'Tasks', home: 'Home', timer: 'Timer', storage: 'Storage', system: 'System', screen: 'Screen' };
+        const order = ['clock', 'tasks', 'home', 'timer', 'storage', 'system', 'screen']; // dock positions
+        let dockTimer;
+        // On the clock the dock is hidden until asked for, so the photo and the time have the screen.
+        function openDock(open) {
+            clearTimeout(dockTimer);
+            document.body.classList.toggle('dock-open', open);
+            if (open) dockTimer = setTimeout(() => openDock(false), 6000);
+        }
         function showView(name) {
             // slide in from the side the user is moving towards
-            document.body.style.setProperty('--from', views.indexOf(name) < views.indexOf(view) ? '-24px' : '24px');
+            document.body.style.setProperty('--from', order.indexOf(name) < order.indexOf(view) ? '-20px' : '20px');
             view = name;
             document.getElementById('stale').textContent = '';
+            document.getElementById('title').textContent = TITLES[name];
             document.body.classList.toggle('detail', name !== 'clock');
+            openDock(false);
             document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === `view-${name}`));
-            document.getElementById('screen-button').classList.toggle('on', name === 'screen');
-            document.querySelectorAll('nav button').forEach(b => {
-                b.classList.toggle('on', b.dataset.view === name);
-                b.toggleAttribute('aria-current', b.dataset.view === name);
+            document.querySelectorAll('.tab').forEach(b => {
+                const on = (b.dataset.view || 'screen') === name;
+                b.classList.toggle('on', on);
+                b.toggleAttribute('aria-current', on);
             });
+            document.getElementById('ink').style.transform = `translateX(${order.indexOf(name) * 100}%)`;
             armReturn();
             if (name === 'tasks') loadAgenda();
             else if (name === 'home') loadHome();
@@ -425,7 +492,8 @@
             clearTimeout(backTimer);
             if (view !== 'clock' && !(view === 'timer' && timerBusy())) backTimer = setTimeout(() => showView('clock'), 60000); // the clock is the home screen
         }
-        document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+        document.querySelectorAll('.tab[data-view]').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+        document.getElementById('running').addEventListener('click', () => showView('timer'));
 
         // --- NAS monitoring (served by monitor.py) ---
         const $ = id => document.getElementById(id);
@@ -445,7 +513,7 @@
             'Unplugged': 'Plug the drive back in. It mounts by itself.',
             'Not mounted': 'The drive is plugged in but could not be mounted. Check it before using it.'
         };
-        const bar = (percent, level) => `<div class="bar ${level}"><i style="width:${Math.min(100, Math.max(0, percent))}%"></i></div>`;
+        const bar = (percent, level) => `<div class="bar ${level}"><i style="transform:scaleX(${Math.min(100, Math.max(0, percent)) / 100})"></i></div>`;
         const heatLevel = t => t >= 80 ? 'bad' : t >= 70 ? 'warn' : 'ok';
         function powerState(t) {
             if (t === null) return ['warn', 'Power state unknown'];
@@ -456,17 +524,23 @@
             return ['ok', 'Power OK'];
         }
 
+        const shown = {};
+        function setHTML(id, html) {
+            if (shown[id] !== html || !$(id).innerHTML) $(id).innerHTML = shown[id] = html;
+        }
         function render(s) {
             const [powerLevel, power] = powerState(s.throttled);
             const hot = s.temp === null ? 'warn' : heatLevel(s.temp);
 
-            $('drives').innerHTML = s.drives.map(d => {
+            setHTML('drives', s.drives.map(d => {
                 const [level, text] = driveState(d);
-                const title = `<div><h2 style="display:inline">${d.name}</h2><span class="state ${level}"><i class="dot"></i>${text}</span></div>`;
-                if (!d.mounted) return `<article class="drive">${title}<p class="help">${help[text]}</p></article>`;
-                return `<article class="drive"><div class="row">${title}<div class="free">${size(d.free)} <small>free</small></div></div>
-                    ${bar(d.percent, level)}<div class="row meta"><span>${esc(d.device)} &middot; ${esc(d.fstype)}</span><span>${size(d.used)} of ${size(d.total)} used (${d.percent}%)</span></div></article>`;
-            }).join('');
+                const title = `<h2>${d.name}<span class="state ${level}"><i class="dot"></i>${text}</span></h2>`;
+                if (!d.mounted) return `<article class="drive out">${title}<p class="help">${help[text]}</p></article>`;
+                const full = Math.min(100, Math.max(0, d.percent));
+                return `<article class="drive"><div class="fill ${level}" style="transform:scaleY(${full / 100})"></div>${title}
+                    <div class="free">${size(d.free)} <small>free</small></div>
+                    <p class="meta">${size(d.used)} of ${size(d.total)} used (${d.percent}%)<br>${esc(d.device)} &middot; ${esc(d.fstype)}</p></article>`;
+            }).join(''));
 
             $('heat').innerHTML = `<h2>CPU temperature</h2><div class="big ${hot}">${s.temp === null ? '--' : Math.round(s.temp) + '&deg;'}</div>
                 ${bar((s.temp - 30) / 55 * 100, hot)}<div class="scale"><span>30&deg;</span><span>slows down at 80&deg;</span><span>85&deg;</span></div>
@@ -518,7 +592,6 @@
                 : `${days[d.getDay()].slice(0, 3)}, ${d.getDate()} ${months[d.getMonth()].slice(0, 3)}`;
         }
         const clockTime = d => `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
-        const item = (title, note, level = '') => `<li><b>${esc(title)}</b><small class="${level}">${esc(note)}</small></li>`;
         // shortcut: no scrolling on the touchscreen, so show what fits and count the rest.
         const fill = (rows, empty) => !rows.length ? `<li class="note">${empty}</li>`
             : rows.length <= 5 ? rows.join('') : rows.slice(0, 5).join('') + `<li class="more">and ${rows.length - 5} more</li>`;
@@ -537,7 +610,8 @@
             const missing = !a.updated && problem;
             $('events').innerHTML = fill(a.events.map(e => {
                 const when = e.allDay ? localDay(e.start) : new Date(e.start);
-                return item(e.title, `${dayName(when)}, ${e.allDay ? 'all day' : clockTime(when)}`);
+                return `<li class="event"><span class="day"><b>${when.getDate()}</b><small>${days[when.getDay()].slice(0, 3)}</small></span>
+                    <b>${esc(e.title)}</b><small>${dayName(when)}, ${e.allDay ? 'all day' : clockTime(when)}</small></li>`;
             }), missing || 'No events in the next 7 days.');
             $('tasks').innerHTML = fill(a.tasks.map(t => {
                 if (!t.due) return taskItem(t, t.list);
@@ -644,6 +718,10 @@
             const active = running('timer') ? clocks.timer : running('pomo') ? clocks.pomo : null;
             const tab = active ? digits(left(active), false) : 'Timer';
             if ($('timer-tab').textContent !== tab) $('timer-tab').textContent = tab;
+            $('running').hidden = !active;
+            if (active && $('running').textContent !== tab) $('running').textContent = tab;
+            $('progress').style.visibility = mode === 'watch' ? 'hidden' : 'visible';
+            if (mode !== 'watch') $('progress').firstElementChild.style.transform = `scaleX(${left(c) / c.total})`;
         }
 
         let beeper = null, audio = null;
@@ -761,7 +839,7 @@
             screen[key] = value; // so that quick taps add up
             sendDisplay({ [key]: value });
         });
-        $('screen-button').addEventListener('click', () => showView(view === 'screen' ? 'clock' : 'screen'));
+        $('screen-button').addEventListener('click', () => showView('screen'));
 
         let woken = 0;
         function wake(now) {
@@ -780,7 +858,7 @@
                 : f.power === null ? 'State unknown' : f.power ? `On, speed ${f.speed}` : 'Off';
             document.querySelectorAll('[data-speed]').forEach(b => {
                 const active = known && f.power && +b.dataset.speed === f.speed;
-                b.classList.toggle('on', active);
+                b.classList.toggle('lit', known && !!f.power && +b.dataset.speed <= f.speed);
                 b.setAttribute('aria-pressed', active);
             });
         }
@@ -922,7 +1000,8 @@
                 return;
             }
             swiped = true;
-            showView(views[(views.indexOf(view) + (dx < 0 ? 1 : views.length - 1)) % views.length]);
+            const at = Math.max(0, views.indexOf(view));
+            showView(views[(at + (dx < 0 ? 1 : views.length - 1)) % views.length]);
         });
         // A swipe must not also count as a tap.
         document.addEventListener('click', e => { if (swiped) { swiped = false; e.stopPropagation(); } }, true);
@@ -930,21 +1009,19 @@
         let lastTapTimestamp = 0;
         document.body.addEventListener('click', (e) => {
             // Ignore double-tap fullscreen toggle on tabs and buttons
-            if (e.target.closest('nav, button, #alarm, #power, #view-timer, #view-screen, #view-home')) return;
+            if (view !== 'clock' || e.target.closest('nav, button, #alarm, #power')) return;
 
             const now = Date.now();
             if (now - lastTapTimestamp > 0 && now - lastTapTimestamp < 300) {
-                if (!document.fullscreenElement) {
-                    document.documentElement.requestFullscreen().catch(e => console.log(e));
-                } else if (document.exitFullscreen) {
-                    document.exitFullscreen();
-                }
                 cycleWallpaper();
                 clearInterval(carouselTimer);
                 carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
             }
+            openDock(!document.body.classList.contains('dock-open'));
             lastTapTimestamp = now;
         });
+
+        openDock(true); // show where the controls are, then get out of the way
     </script>
 </body>
 </html>

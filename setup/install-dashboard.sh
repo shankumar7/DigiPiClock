@@ -26,4 +26,10 @@ if ! grep -qs "$dir/kiosk.sh" "$auto"; then
   [ -f "$auto" ] && cp "$auto" "$auto.bak-nas"
   echo "/usr/bin/lwrespawn $dir/kiosk.sh &" >> "$auto"
 fi
+# A touch kiosk with no text fields: keep the on-screen keyboard from starting.
+# Undo with: rm ~/.config/autostart/squeekboard.desktop
+mkdir -p ~/.config/autostart
+printf '[Desktop Entry]\nType=Application\nName=Squeekboard\nHidden=true\n' > ~/.config/autostart/squeekboard.desktop
+command -v gsettings >/dev/null && gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false || true
+pkill -x squeekboard || true
 echo "dashboard installed"

@@ -14,7 +14,8 @@ An always-on digital clock on the official 800x480 touchscreen that also shows N
 
 ## Capabilities and Constraints
 Clock, storage and system views; swipe and tap; data from `monitor.py`. One offline HTML file,
-no build step, fanless Pi 4. The clock view shows only time and date; status lives in Storage and System.
+no build step, fanless Pi 4. The clock view shows only time and date (plus a chip for a running countdown); the dock appears on tap.
+Also: tasks, fan and TV control, timer, brightness and power.
 
 ## Brand Commitments
 Rotating photo wallpapers, 12-hour AM/PM time, dark theme.

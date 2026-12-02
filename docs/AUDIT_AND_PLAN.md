@@ -98,3 +98,5 @@ Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs
 - Fan status firewall rule applied 2026-12-02; owner confirmed the fan controls work from the touchscreen.
 - Google TV remote (python3-androidtvremote2) and Study/Sleep scenes added.
 - TV paired 2026-12-02; the dashboard connects and reads power state and volume. Commands not yet confirmed by the owner.
+- Interface redesigned 2026-12-02: bottom dock, hidden on the clock until tapped; spacing checked with the Pi's fonts (7 inch, 800x480).
+- Kiosk runs without D-Bus (no keyring prompt) and the on-screen keyboard is disabled for the desktop user.

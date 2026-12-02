@@ -7,11 +7,15 @@ Built for a Raspberry Pi 4 and the official 800x480 touchscreen.
 
 | Clock | Tasks |
 |---|---|
-| ![Clock view: large 12-hour time over a photo wallpaper](docs/screenshots/clock.png) | ![Tasks view: calendar events for the next 7 days beside a list of tasks](docs/screenshots/tasks.png) |
-| **Timer** | **System** |
-| ![Timer view in Pomodoro mode, showing 18:24 left in a focus round](docs/screenshots/timer.png) | ![System view: CPU temperature, network, memory, uptime and service status](docs/screenshots/system.png) |
+| ![Clock view: date and very large 12-hour time over a photo](docs/screenshots/clock.png) | ![Tasks view: the next 7 days of events beside a task list](docs/screenshots/tasks.png) |
+| **Home: fan** | **Home: TV** |
+| ![Fan controls with six rising speed columns](docs/screenshots/home.png) | ![TV remote with a round direction pad and app buttons](docs/screenshots/tv.png) |
+| **Timer** | **Storage** |
+| ![Timer view in Pomodoro mode with a progress bar](docs/screenshots/timer.png) | ![Storage view: two drives shown as vessels filled to their usage](docs/screenshots/storage.png) |
+| **System** | |
+| ![System view: CPU temperature, network, memory, uptime and services](docs/screenshots/system.png) | |
 
-Captured at 800x480 on the Raspberry Pi. Tasks, events, addresses and readings are sample data.
+Captured at 800x480 on the Raspberry Pi. Tasks, events, drives, addresses and readings are sample data.
 Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hRENuotI), via picsum.photos.
 
 ## Features
@@ -24,7 +28,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 | **Timer** | Countdown, stopwatch and Pomodoro, with a flashing alert and a beep if a speaker is connected |
 | **Storage** | Free and used space, filesystem and mount state of both USB drives |
 | **System** | CPU temperature and usage, power and throttling state, memory, network, uptime, services |
-| **Screen** (sun button) | Day brightness and a scheduled night mode |
+| **Screen** | Day brightness and a scheduled night mode |
 | **Power** (in System) | Shut down or restart, with a confirmation step |
 
 On the NAS side: two independent password-protected SMB shares (`USB1`, `USB2`), discovery on the
@@ -33,9 +37,10 @@ the screen, so either one keeps working if the other stops.
 
 ## Using the touchscreen
 
-- **Change view:** swipe left or right, or tap a tab. The clock returns after 60 seconds, unless the
-  timer is in use.
-- **New wallpaper:** double-tap the background.
+- **Open the dock:** tap the clock. It hides again after a few seconds; other views keep it visible.
+- **Change view:** tap a dock item, or swipe left or right. The clock returns after 60 seconds,
+  unless the timer is in use. A running countdown also shows at the top of the clock.
+- **New wallpaper:** double-tap the clock.
 - **Tasks:** tap the circle to mark a task done; tap it again within a few seconds to undo.
   Up to 5 events and 5 tasks are shown, then "and N more".
 - **Timer:** adjust minutes, then Start. A running countdown shows in the tab name.
@@ -43,7 +48,7 @@ the screen, so either one keeps working if the other stops.
 - **Brightness:** day goes down to 1% and night to 0% (very dim, never off). Below 10% the picture is
   darkened as well as the backlight. If it is too dark to use, delete `~/.config/digipi/display.json`
   and restart the dashboard service.
-- **Night mode:** open the sun button, switch it on and set the times. A touch during the night
+- **Night mode:** open **Screen**, switch it on and set the times. A touch during the night
   shows day brightness for 30 seconds.
 - **Power:** System, then Power. Finish file copies first, and wait for the green light to stop
   blinking before unplugging.
@@ -228,6 +233,7 @@ TV off and puts the fan at 1 in sleep mode.
 | "Monitoring unavailable" | Restart the dashboard service and check its logs |
 | Tasks view asks you to sign in | Repeat the sign-in and copy steps above |
 | Drive shows "Unplugged" or "Not mounted" | Reconnect it; check `lsblk` and `journalctl -k` before any repair |
+| On-screen keyboard or "Unlock keyring" pops up | Run `sh setup/install-dashboard.sh`, then restart. To get the keyboard back, delete `~/.config/autostart/squeekboard.desktop` |
 | No alert sound | Connect a speaker and select it as the audio output |
 | Under-voltage warning | Use the official power supply, or a powered USB hub for the drives |
 
