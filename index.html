@@ -10,7 +10,7 @@
             --ink: #f4f6f8; --soft: #b6c0cc; --ground: #090c10; --surface: #151b23; --raise: #232c38;
             --line: #2a3441; --accent: #8fd6ff; --on-accent: #06131c; --ok: #5fe0a0; --warn: #ffc54d; --bad: #ff7a70;
             --edge: 20px; --gap: 12px; --r: 16px; --r-big: 22px;
-            --ease: cubic-bezier(.23, 1, .32, 1); --fast: 140ms; --med: 220ms;
+            --ease: cubic-bezier(.23, 1, .32, 1); --fast: 140ms; --med: 220ms; --slow: 420ms;
             --digits: 'URW Gothic', 'Century Gothic', Futura, sans-serif;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none;
@@ -226,7 +226,41 @@
         #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
         #shade.off { pointer-events: auto; }
 
+        /* ---- Motion ---- */
+        /* A view arrives in two or three steps, in reading order. Never a long list of stagger. */
+        .view.on > *, .view.on #agenda > *, .view.on #system > *, .view.on #drives > * { animation: rise var(--slow) var(--ease) backwards; }
+        .view.on > :nth-child(2), .view.on #agenda > :nth-child(2), .view.on #system > :nth-child(2), .view.on #drives > :nth-child(2) { animation-delay: 45ms; }
+        .view.on > :nth-child(3), .view.on #drives > :nth-child(3) { animation-delay: 90ms; }
+        .view.on > :nth-child(n+4) { animation-delay: 120ms; }
+        #view-clock.on > * { animation-duration: 600ms; }
+        #running { animation: none; }
+        @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+        /* The page follows the finger while swiping, then settles. */
+        main { transition: transform var(--med) var(--ease); }
+        body.dragging main { transition: none; }
+        /* A new photo settles from a slight zoom, once. */
+        .wallpaper { transform: scale(1.06); transition: opacity 1.6s var(--ease), transform 9s var(--ease); }
+        .wallpaper.active { transform: scale(1); }
+        /* Segmented controls: the highlight slides to the choice. */
+        .segmented { position: relative; }
+        .segmented .btn { position: relative; z-index: 1; }
+        .segmented .btn.on { background: none; }
+        .segmented .glide { position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; border-radius: var(--r); background: var(--accent); transition: transform var(--med) var(--ease), width var(--med) var(--ease); }
+        /* Fan columns fill one after another. */
+        .level:nth-child(2)::after { transition-delay: 25ms; } .level:nth-child(3)::after { transition-delay: 50ms; }
+        .level:nth-child(4)::after { transition-delay: 75ms; } .level:nth-child(5)::after { transition-delay: 100ms; } .level:nth-child(6)::after { transition-delay: 125ms; }
+        .slider i { transition: transform var(--fast) var(--ease); }
+        .slider:active i { transition: none; }
+        .task { transition: opacity var(--med) var(--ease); }
+        .task.done { opacity: .72; }
+        #dpad button:active svg, .tab:active svg { transform: scale(.86); }
+        #dpad svg, .tab svg { transition: transform var(--fast) var(--ease); }
+        /* Overlays leave as smoothly as they arrive, faster. */
+        #power { display: flex; opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
+        #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
+
         @media (prefers-reduced-motion: reduce) {
+            .wallpaper { transform: none !important; }
             *, *::before, *::after { animation: none !important; transition: none !important; }
             #alarm.on { background: #5a4300; }
         }
@@ -1102,6 +1136,18 @@
             if (error) { drawPower(error); $('power-yes').disabled = false; }
         });
 
+        // --- Sliding highlight on segmented controls ---
+        function glide(group) {
+            const on = group.querySelector('.btn.on');
+            let mark = group.querySelector('.glide');
+            if (!mark) { mark = document.createElement('span'); mark.className = 'glide'; mark.setAttribute('aria-hidden', 'true'); group.prepend(mark); }
+            if (!on || !on.offsetWidth) return; // hidden view: placed when it is shown
+            mark.style.width = `${on.offsetWidth}px`;
+            mark.style.transform = `translateX(${on.offsetLeft}px)`;
+        }
+        const glideAll = () => document.querySelectorAll('.segmented').forEach(glide);
+        new MutationObserver(glideAll).observe(document.querySelector('main'), { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+
         // --- Interaction ---
         document.addEventListener('contextmenu', event => event.preventDefault());
         document.addEventListener('dragstart', event => event.preventDefault());
@@ -1109,8 +1155,18 @@
         // Swipe left/right to change view. Works for touch and for the compositor's mouse emulation.
         let start = null, swiped = false;
         document.addEventListener('pointerdown', e => { start = e; swiped = false; });
-        document.addEventListener('pointercancel', () => { start = null; });
+        const stage = document.querySelector('main');
+        const settle = () => { document.body.classList.remove('dragging'); stage.style.transform = ''; };
+        document.addEventListener('pointermove', e => {
+            if (!start || start.target.closest('.slider') || document.querySelector('#alarm.on, #power.on, #shade.off')) return;
+            const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
+            if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return;
+            document.body.classList.add('dragging');
+            stage.style.transform = `translateX(${Math.max(-90, Math.min(90, dx * .4))}px)`; // resists, so it reads as a hint
+        });
+        document.addEventListener('pointercancel', () => { start = null; settle(); });
         document.addEventListener('pointerup', e => {
+            settle();
             if (!start || start.target.closest('.slider') || document.querySelector('#alarm.on, #power.on, #shade.off')) return;
             const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
             start = null;
