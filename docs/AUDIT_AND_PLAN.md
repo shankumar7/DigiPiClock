@@ -97,3 +97,4 @@ Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs
 - Home tab added for the Atomberg fan (local UDP). Power on and speed 2 verified from the Pi.
 - Fan status firewall rule applied 2026-12-02; owner confirmed the fan controls work from the touchscreen.
 - Google TV remote (python3-androidtvremote2) and Study/Sleep scenes added.
+- TV paired 2026-12-02; the dashboard connects and reads power state and volume. Commands not yet confirmed by the owner.
