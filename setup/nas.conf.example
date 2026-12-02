@@ -1,0 +1,6 @@
+# One line per drive you want to share:   NAME   FILESYSTEM-UUID
+# Copy to /etc/digipi/nas.conf and edit. Find UUIDs with:
+#   lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,MODEL,TRAN
+# NAME is the share name (letters, digits, - and _). Supported: ext4, vfat (FAT32), exfat, ntfs.
+# USB1   1234-ABCD
+# Media  0a1b2c3d-0000-4000-8000-123456789abc

@@ -11,7 +11,7 @@ import tv
 
 PORT = 8080
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html')
-DRIVES = (('USB1', '/srv/nas/usb1'), ('USB2', '/srv/nas/usb2'))
+NAS_ROOT = '/srv/nas/'  # every /etc/fstab entry below here is shown as a drive
 SERVICES = (('Samba', 'smbd'), ('Avahi', 'avahi-daemon'), ('Tailscale', 'tailscaled'))
 _cpu = None
 
@@ -61,6 +61,10 @@ def drive(name, path, mounts, fstab):
     return info
 
 
+def nas_drives(fstab):
+    return [(p[len(NAS_ROOT):].upper(), p) for p in sorted(fstab) if p.startswith(NAS_ROOT)]
+
+
 def cpu_percent():
     """Usage since the previous call (None on the first)."""
     global _cpu
@@ -86,6 +90,8 @@ def network():
 def services():
     out = []
     for label, unit in SERVICES:
+        if not run('systemctl', 'cat', unit):
+            continue  # not installed: say nothing rather than "stopped"
         state = run('systemctl', 'is-active', unit) or 'unknown'
         level = 'ok' if state == 'active' else 'warn' if state in ('activating', 'reloading') else 'bad'
         if unit == 'tailscaled' and level == 'ok':
@@ -105,7 +111,7 @@ def status():
     temp = read('/sys/class/thermal/thermal_zone0/temp').strip()
     flags = run('vcgencmd', 'get_throttled').partition('=')[2]
     return {
-        'drives': [drive(n, p, mounts, fstab) for n, p in DRIVES],
+        'drives': [drive(n, p, mounts, fstab) for n, p in nas_drives(fstab)],
         'services': services(),
         'network': network(),
         'online': run('nmcli', 'networking', 'connectivity') or 'unknown',
@@ -220,6 +226,8 @@ def selftest():
         except ValueError:
             pass
     assert len(sent) == 1
+    assert nas_drives({'/': [], '/srv/nas/usb2': [], '/srv/nas/media': []}) == [('MEDIA', '/srv/nas/media'), ('USB2', '/srv/nas/usb2')]
+    assert nas_drives({'/': []}) == []
     json.dumps(status())
     print('selftest ok')
 

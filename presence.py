@@ -132,13 +132,13 @@ def forget():
 def selftest():
     global phones, _last_seen
     mac = 'aa:bb:cc:dd:ee:ff'
-    here = f'192.168.1.9 dev eth0 lladdr {mac} REACHABLE\n'
-    gone = f'192.168.1.9 dev eth0 lladdr {mac} STALE\n192.168.1.9 dev wlan0 FAILED\n'
-    assert find(here, mac) == ('192.168.1.9', True) and find(gone, mac) == ('192.168.1.9', False)
+    here = f'192.0.2.9 dev eth0 lladdr {mac} REACHABLE\n'
+    gone = f'192.0.2.9 dev eth0 lladdr {mac} STALE\n192.0.2.9 dev wlan0 FAILED\n'
+    assert find(here, mac) == ('192.0.2.9', True) and find(gone, mac) == ('192.0.2.9', False)
     assert find(here, 'aa:bb:cc:dd:ee:00') == (None, False)
-    assert entry({'ip': '192.168.1.9', 'mac': mac.upper()})['mac'] == mac and entry({'ip': 'x', 'mac': mac}) is None
-    other = {'ip': '192.168.1.30', 'mac': 'aa:bb:cc:00:00:01'}
-    real, phones = phones, lambda: [other, {'ip': '192.168.1.9', 'mac': mac}]  # second identity is the one at home
+    assert entry({'ip': '192.0.2.9', 'mac': mac.upper()})['mac'] == mac and entry({'ip': 'x', 'mac': mac}) is None
+    other = {'ip': '192.0.2.30', 'mac': 'aa:bb:cc:00:00:01'}
+    real, phones = phones, lambda: [other, {'ip': '192.0.2.9', 'mac': mac}]  # second identity is the one at home
     quiet = dict(send=lambda a: None, pause=lambda s: None)
     try:
         _last_seen = None

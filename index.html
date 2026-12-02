@@ -162,7 +162,12 @@
         #screen-note { text-align: center; color: var(--soft); font-size: .85rem; height: 1.2em; }
 
         /* Storage: each drive is a vessel that fills as it does. */
-        #drives { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); min-height: 0; }
+        #drives { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+        #drives[data-count="0"], #drives[data-count="1"] { grid-template-columns: 1fr; }
+        #drives[data-count="3"] { grid-template-columns: 1fr 1fr 1fr; }
+        #drives[data-count="3"] .free { font-size: 2rem; white-space: normal; } #drives[data-count="3"] .free small { display: block; } #drives[data-count="3"] .drive { padding: 16px; } #drives[data-count="3"] h2, #drives[data-count="3"] .state { font-size: .95rem; }
+        #drives[data-count="4"] .drive { padding: 10px 16px; } #drives[data-count="4"] .free { font-size: 1.8rem; } #drives[data-count="4"] .meta { display: none; }
+        .empty { align-self: center; text-align: center; font-size: 1.15rem; color: var(--soft); }
         .drive { position: relative; overflow: hidden; background: var(--surface); border-radius: var(--r-big); padding: 18px 22px; display: flex; flex-direction: column; }
         .drive.out { background: none; border: 2px dashed var(--line); }
         .fill { position: absolute; inset: 0; transform-origin: bottom; background: currentColor; opacity: .26; }
@@ -501,7 +506,7 @@
         // --- NAS monitoring (served by monitor.py) ---
         const $ = id => document.getElementById(id);
         const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-        const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+        const size = b => b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
 
         function driveState(d) {
             if (!d.configured) return ['warn', 'Not set up'];
@@ -512,7 +517,7 @@
             return ['ok', 'Mounted'];
         }
         const help = {
-            'Not set up': 'This drive has no mount entry yet. Run the NAS setup script.',
+            'Not set up': 'This drive has no mount entry yet. See the README, section NAS.',
             'Unplugged': 'Plug the drive back in. It mounts by itself.',
             'Not mounted': 'The drive is plugged in but could not be mounted. Check it before using it.'
         };
@@ -543,7 +548,8 @@
                 return `<article class="drive"><div class="fill ${level}" style="transform:scaleY(${full / 100})"></div>${title}
                     <div class="free">${size(d.free)} <small>free</small></div>
                     <p class="meta">${size(d.used)} of ${size(d.total)} used (${d.percent}%)<br>${esc(d.device)} &middot; ${esc(d.fstype)}</p></article>`;
-            }).join(''));
+            }).join('') || '<p class="empty">No NAS drives are set up. See the README, section NAS.</p>');
+            $('drives').dataset.count = Math.min(4, s.drives.length);
 
             $('heat').innerHTML = `<h2>CPU temperature</h2><div class="big ${hot}">${s.temp === null ? '--' : Math.round(s.temp) + '&deg;'}</div>
                 ${bar((s.temp - 30) / 55 * 100, hot)}<div class="scale"><span>30&deg;</span><span>slows down at 80&deg;</span><span>85&deg;</span></div>

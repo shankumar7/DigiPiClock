@@ -1,6 +1,12 @@
 #!/bin/sh
 # Run on the Pi as the desktop user (no sudo).
+#   sh setup/install-dashboard.sh [--disable-keyboard]
 set -eu
+for need in python3 chromium curl lwrespawn; do
+  command -v "$need" >/dev/null || { echo "Missing: $need. Needs Raspberry Pi OS with desktop; try: sudo apt install chromium curl" >&2; exit 1; }
+done
+command -v fc-list >/dev/null && { fc-list | grep -q "URW Gothic" && fc-list : family | grep -qx Inter; } ||
+  echo "For the intended look: sudo apt install fonts-inter fonts-urw-base35"
 dir=$(cd "$(dirname "$0")/.." && pwd)
 python3 "$dir/monitor.py" --selftest
 python3 "$dir/google_agenda.py" --selftest
@@ -27,10 +33,12 @@ if ! grep -qs "$dir/kiosk.sh" "$auto"; then
   [ -f "$auto" ] && cp "$auto" "$auto.bak-nas"
   echo "/usr/bin/lwrespawn $dir/kiosk.sh &" >> "$auto"
 fi
-# A touch kiosk with no text fields: keep the on-screen keyboard from starting.
+# Optional: the clock has no text fields, but this turns the keyboard off for the whole desktop.
 # Undo with: rm ~/.config/autostart/squeekboard.desktop
+if [ "${1:-}" = --disable-keyboard ]; then
 mkdir -p ~/.config/autostart
 printf '[Desktop Entry]\nType=Application\nName=Squeekboard\nHidden=true\n' > ~/.config/autostart/squeekboard.desktop
 command -v gsettings >/dev/null && gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false || true
 pkill -x squeekboard || true
+fi
 echo "dashboard installed"

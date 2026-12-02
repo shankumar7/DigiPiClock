@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Atomberg fan over the home network (UDP; no cloud).
 
+Find your fan with:  python3 home.py discover
 Config, never committed: ~/.config/digipi/devices.json
     {"fan": {"ip": "192.168.x.y", "id": "aabbccddeeff"}}
 Commands go to the fan on port 5600. The fan broadcasts on port 5625, which the
@@ -113,6 +114,27 @@ def send(change, transmit=None):
     return None
 
 
+def discover(seconds=15):
+    """Print the address and id of every fan heard. Run it before the NAS firewall blocks the port."""
+    seen = {}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(('', STATE_PORT))
+        s.settimeout(1)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                packet, (sender, _) = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            found = decode(packet)
+            if found and found[0] not in seen:
+                seen[found[0]] = sender
+                print(f'{{"fan": {{"ip": "{sender}", "id": "{found[0]}"}}}}', flush=True)
+    if not seen:
+        print('No fan heard. Check it is on this network and the port is allowed (setup/allow-fan-status.sh).')
+
+
 def selftest():
     global config
     fan = {'ip': '10.0.0.9', 'id': 'aabbccddeeff'}
@@ -143,5 +165,10 @@ def selftest():
     print('home selftest ok')
 
 
-if __name__ == '__main__' and '--selftest' in sys.argv:
-    selftest()
+if __name__ == '__main__':
+    if sys.argv[1:] == ['discover']:
+        discover()
+    elif sys.argv[1:] == ['--selftest']:
+        selftest()
+    else:
+        sys.exit(__doc__)

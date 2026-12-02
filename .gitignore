@@ -6,3 +6,7 @@ client_secret*.json
 google.json
 devices.json
 *.pem
+
+# Local notes, never published
+private/
+setup/nas.conf
