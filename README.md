@@ -42,6 +42,18 @@ Everything beyond the clock is **optional**. Start with the clock and add what y
 Captured at 800x480. All tasks, events, drives, addresses and readings shown are sample data.
 Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hRENuotI), via picsum.photos.
 
+### Android app
+
+<table>
+<tr><th>Home</th><th>Files</th><th>Print</th></tr>
+<tr><td><img src="docs/screenshots/app-home.png" width="240" alt="App home with the time, drive usage rings and device shortcuts"></td><td><img src="docs/screenshots/app-files.png" width="240" alt="Folders and files on a NAS drive, with upload and new folder"></td><td><img src="docs/screenshots/app-print.png" width="240" alt="Printer status, ink levels, queue and a document preview"></td></tr>
+<tr><th>Fan</th><th>TV</th><th>Monitor</th></tr>
+<tr><td><img src="docs/screenshots/app-fan.png" width="240" alt="Fan speed as six rising columns"></td><td><img src="docs/screenshots/app-tv.png" width="240" alt="Round direction pad with volume and app buttons"></td><td><img src="docs/screenshots/app-monitor.png" width="240" alt="Input switch with brightness and volume sliders"></td></tr>
+</table>
+
+Captured in an Android emulator with sample data. [Download the app](https://github.com/shankumar7/DigiPiClock/releases/latest) ·
+[Set it up](#android-app-optional)
+
 ## Features
 
 | Feature | What you get | You need |
@@ -51,6 +63,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 | **Screen** | Brightness and a scheduled night mode | A backlight the Pi can control |
 | **System** | Temperature, power, CPU, memory, network, services, shut down and restart | Nothing extra |
 | **NAS** (optional) | Password-protected file shares from USB drives, with a Storage view | One or more USB drives |
+| **Android app** (optional) | Files, remote control and printing from your phone, anywhere | An Android 11+ phone and Tailscale |
 | **Remote access** (optional) | Reach your files away from home | A Tailscale account |
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
