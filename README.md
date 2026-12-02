@@ -290,6 +290,7 @@ the clock Pi to check and save the computer's host key
 (`ssh -i ~/.config/digipi/monitor_key <user>@<address> status`), and add the `monitor` entry from
 [devices.example.json](devices.example.json). `night_brightness` is optional and dims the monitor
 during the clock's night mode.
+Tested with a Lenovo L27h-4A wired to a Raspberry Pi running Ubuntu.
 
 ### Phone presence
 
