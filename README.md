@@ -177,8 +177,9 @@ helps.
 sudo bash setup/install-tv-support.sh
 ```
 
-Add your TV to `~/.config/digipi/devices.json` on the Pi (its address or `.local` name), next to the
-fan: `"tv": {"host": "192.168.1.60"}`. With the TV on, pair once and type the code it shows:
+Add your TV's address to `~/.config/digipi/devices.json` on the Pi, next to the fan:
+`"tv": {"host": "192.168.1.60"}`. Reserve that address in your router; some TVs stop answering to
+their `.local` name. With the TV on, pair once and type the code it shows:
 
 ```bash
 python3 tv.py pair

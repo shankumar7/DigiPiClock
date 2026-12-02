@@ -2,7 +2,8 @@
 """Google TV / Android TV over the home network (Android TV Remote protocol v2).
 
 Config, never committed: ~/.config/digipi/devices.json
-    {"tv": {"host": "name-or-address-of-the-tv"}}
+    {"tv": {"host": "192.168.x.y"}}
+Use the address: some TVs stop answering to their .local name.
 Pair once (the TV shows a code):
     python3 tv.py pair
 Needs python3-androidtvremote2 (setup/install-tv-support.sh).
@@ -153,7 +154,10 @@ async def pair():
     remote = client(address)
     await remote.async_generate_cert_if_missing()
     os.umask(old)
-    await remote.async_start_pairing()
+    try:
+        await remote.async_start_pairing()
+    except (CannotConnect, ConnectionClosed):
+        sys.exit(f'Cannot reach the TV at {address}. Turn it on and check the address in {CONFIG_FILE}.')
     code = input('Type the code shown on the TV: ').strip()
     try:
         await remote.async_finish_pairing(code)
