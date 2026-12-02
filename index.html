@@ -3,14 +3,129 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DigiPiClock</title>
-<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1.25rem;line-height:1.6}</style>
+<title>DigiPiClock: a Raspberry Pi desk clock, NAS and home panel</title>
+<meta name="description" content="Open-source touchscreen clock for the Raspberry Pi with a small NAS, tasks, timers and control of your fan, TV and monitor.">
+<meta property="og:title" content="DigiPiClock">
+<meta property="og:description" content="A Raspberry Pi desk clock that runs your desk.">
+<meta property="og:image" content="https://shankumar7.github.io/DigiPiClock/img/clock.png">
+<meta name="theme-color" content="#090c10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%238fd6ff'/%3E%3Cpath d='M12 6v6l4 2' fill='none' stroke='%2306131c' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{--ground:#090c10;--surface:#151b23;--line:#2a3441;--ink:#f4f6f8;--soft:#b6c0cc;--accent:#8fd6ff;--on:#06131c;--r:16px;--ease:cubic-bezier(.23,1,.32,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--ground);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible{outline:3px solid #ffc54d;outline-offset:3px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:20px;flex-wrap:wrap}
+.name{font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{color:var(--soft);text-decoration:none;padding:10px 12px;border-radius:10px;transition:color .15s,background-color .15s}
+nav a:hover{color:var(--ink);background:var(--surface)}
+h1{font-size:clamp(2.3rem,6vw,4.2rem);line-height:1.05;letter-spacing:-.035em;text-wrap:balance}
+h2{font-size:clamp(1.6rem,3.5vw,2.3rem);line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+h3{font-size:1.15rem}
+p{color:var(--soft);max-width:62ch}
+.hero{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:center;padding-block:48px 88px}
+.hero p{margin-block:20px 28px;font-size:1.15rem}
+.actions{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;min-height:50px;padding:0 22px;border-radius:var(--r);font-weight:600;text-decoration:none;background:var(--surface);color:var(--ink);transition:transform .14s var(--ease),background-color .14s}
+.btn.main{background:var(--accent);color:var(--on)}
+.btn:hover{transform:translateY(-2px)}
+.btn:active{transform:scale(.97)}
+.screen{background:#000;border:10px solid #1d232c;border-radius:22px;box-shadow:0 30px 60px -20px rgba(0,0,0,.7);overflow:hidden}
+.screen img{display:block;width:100%;height:auto;aspect-ratio:5/3}
+.enter{animation:rise .7s var(--ease) backwards}
+.enter.later{animation-delay:.12s}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}}
+section{padding-block:72px;border-top:1px solid var(--line)}
+section>.wrap>p{margin-top:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:28px;margin-top:36px}
+.item .screen{border-width:6px;border-radius:14px;margin-bottom:14px}
+.item img{transition:transform .5s var(--ease)}
+.item:hover img{transform:scale(1.025)}
+.item p{font-size:.98rem}
+pre{background:var(--surface);border-radius:var(--r);padding:20px;overflow-x:auto;margin-top:24px;font:.92rem/1.9 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:24px 40px;margin-top:32px}
+dt{font-weight:600}
+dd{color:var(--soft)}
+footer{border-top:1px solid var(--line);padding-block:32px;font-size:.9rem;color:var(--soft)}
+footer p{max-width:none;margin-top:6px}
+@media (max-width:860px){.hero{grid-template-columns:1fr;padding-block:24px 56px}}
+@media (max-width:480px){nav a[href$="#readme"]{display:none}nav a{padding:10px 8px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
 </head>
 <body>
-<h1>DigiPiClock</h1>
-<p>DigiPiClock is a personal, open-source digital clock for a Raspberry Pi touchscreen. It shows the time,
-the status of the Pi and its USB drives, and, if its owner signs in to Google, their open Google Tasks and
-upcoming Google Calendar events. Tasks can be ticked off on the screen; calendar access is read-only.</p>
-<p><a href="privacy.html">Privacy policy</a> &middot; <a href="https://github.com/shankumar7/DigiPiClock">Source code</a></p>
+<header class="wrap">
+  <a class="name" href="#top">DigiPiClock</a>
+  <nav aria-label="Page">
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/shankumar7/DigiPiClock#readme">Documentation</a>
+    <a href="https://github.com/shankumar7/DigiPiClock">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <div class="enter">
+      <h1>A Raspberry Pi desk clock that runs your desk</h1>
+      <p>A 7-inch touchscreen shows the time. A swipe away: your files, your tasks, a focus timer and the controls for your fan, TV and monitor.</p>
+      <div class="actions">
+        <a class="btn main" href="#install">Install the clock</a>
+        <a class="btn" href="https://github.com/shankumar7/DigiPiClock">View the code</a>
+      </div>
+    </div>
+    <div class="screen enter later"><img src="img/clock.png" width="800" height="480" alt="The clock view: date and very large time over a landscape photo"></div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Everything past the clock is optional</h2>
+      <p>Add only what you own. Each part works over your own network, and the clock keeps running if one of them is missing.</p>
+      <div class="grid">
+        <article class="item"><div class="screen"><img src="img/tasks.png" width="800" height="480" loading="lazy" alt="Calendar events beside a task list"></div><h3>Tasks and calendar</h3><p>Tick off Google Tasks and see the next seven days.</p></article>
+        <article class="item"><div class="screen"><img src="img/home.png" width="800" height="480" loading="lazy" alt="Fan speed shown as six rising columns"></div><h3>Atomberg fan</h3><p>Six speeds and sleep mode, with no cloud account.</p></article>
+        <article class="item"><div class="screen"><img src="img/tv.png" width="800" height="480" loading="lazy" alt="TV remote with a direction pad and app buttons"></div><h3>Google TV remote</h3><p>Direction pad, volume and your apps.</p></article>
+        <article class="item"><div class="screen"><img src="img/monitor.png" width="800" height="480" loading="lazy" alt="Monitor input buttons with brightness and volume bars"></div><h3>Desk monitor</h3><p>Switch inputs and drag brightness and volume.</p></article>
+        <article class="item"><div class="screen"><img src="img/storage.png" width="800" height="480" loading="lazy" alt="Two drives drawn as vessels filled to their usage"></div><h3>Small NAS</h3><p>Password-protected shares from USB drives, reachable with Tailscale.</p></article>
+        <article class="item"><div class="screen"><img src="img/timer.png" width="800" height="480" loading="lazy" alt="Pomodoro timer with a progress bar"></div><h3>Focus timer</h3><p>Countdown, stopwatch and Pomodoro.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install the clock in four commands</h2>
+      <p>You need a Raspberry Pi running Raspberry Pi OS with desktop, and an 800×480 touchscreen. Tested on a Pi 4 with the official 7-inch display.</p>
+<pre><code>sudo apt update &amp;&amp; sudo apt install -y git curl chromium fonts-inter fonts-urw-base35
+git clone https://github.com/shankumar7/DigiPiClock.git ~/DigiPiClock
+sh ~/DigiPiClock/setup/install-dashboard.sh --disable-keyboard
+sudo reboot</code></pre>
+      <p>The keyboard option turns the on-screen keyboard off for the whole desktop; leave it out to keep it. The <a href="https://github.com/shankumar7/DigiPiClock#readme">documentation</a> covers the NAS, Google, printing and each device.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Built to stay on your desk</h2>
+      <dl>
+        <div><dt>Plain files</dt><dd>One HTML page and a few Python scripts. No framework and no build step.</dd></div>
+        <div><dt>Local by default</dt><dd>The screen's service listens only on the Pi itself.</dd></div>
+        <div><dt>Your own keys</dt><dd>No accounts or secrets are included. You bring your own.</dd></div>
+        <div><dt>Careful with drives</dt><dd>The NAS installer never formats. Erasing is a separate, optional script.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/shankumar7/DigiPiClock/blob/main/LICENSE">MIT license</a>
+    <p>Screens show sample data. Google Tasks and Calendar access is optional: tasks can be ticked off, calendar access is read-only. Wallpaper photo by Andrew Ridley on Unsplash.</p>
+  </div>
+</footer>
 </body>
 </html>
