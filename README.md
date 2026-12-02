@@ -24,7 +24,7 @@ Everything beyond the clock is **optional**. Start with the clock and add what y
 
 [Screenshots](#screenshots) · [Features](#features) · [Requirements](#requirements) · [How it works](#how-it-works) ·
 [Quick start](#quick-start-the-clock) · [Touch controls](#using-the-touchscreen) · [NAS](#nas-share-your-usb-drives-optional) ·
-[Printing](#remote-printing-optional) · [Google](#google-tasks-and-calendar-optional) · [Devices](#devices-on-your-network-optional) ·
+[Printing](#remote-printing-optional) · [Android app](#android-app-optional) · [Google](#google-tasks-and-calendar-optional) · [Devices](#devices-on-your-network-optional) ·
 [Files](#files) · [Security](#security) · [Maintenance](#maintenance) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
 ## Screenshots
@@ -215,6 +215,37 @@ Then add `ipp://<pi-address>:631/printers/DigiPi` on the device. Run it again if
 NAS, because the NAS installer rewrites the firewall. **Never forward port 631 on your router.**
 Anyone on your local network or tailnet can print.
 
+## Android app (optional)
+
+A small native app for your phone: browse, download and upload NAS files, print, and control the fan,
+TV and monitor from anywhere. It reaches the Pi **only over Tailscale**; install Tailscale on both.
+Android 11 or later.
+
+**1. On the Pi**, if you installed the NAS firewall, let the app in through Tailscale:
+
+```bash
+sudo bash ~/DigiPiClock/setup/allow-app.sh
+```
+
+**2. Build the app** on a computer with JDK 17 and the Android SDK (`platforms;android-35`,
+build-tools 35). No Gradle or libraries are needed:
+
+```bash
+sh android/build.sh
+```
+
+**3. Install** `android/build/DigiPi.apk` on the phone (copy it over and open it, or `adb install`).
+
+**4. Pair.** On the Pi, then type the address and code into the app:
+
+```bash
+python3 ~/DigiPiClock/remote.py pair
+```
+
+The code works once, for 3 minutes. `python3 remote.py forget` signs every phone out. Uploads never
+overwrite a file, there is no delete from the app, and the Pi can be restarted but not shut down.
+Printing needs the printing setup above.
+
 ## Google Tasks and Calendar (optional)
 
 You use **your own** Google Cloud project; no keys are included in this repository.
@@ -357,6 +388,7 @@ if the phone is on a guest or isolated network.
 | `home.py`, `tv.py`, `presence.py` | Fan, TV and phone |
 | `desk_monitor.py` | Desk monitor input and brightness |
 | `kiosk.sh` | Opens Chromium full screen |
+| `remote.py`, `android/` | The phone app and the service it talks to |
 | `setup/` | Install scripts and `nas.conf.example` |
 
 Your own settings stay on your Pi and **do not belong in a Git repository**:
@@ -372,6 +404,9 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 ## Security
 
 - The dashboard listens only on `127.0.0.1` and accepts actions only from its own page.
+- The app service listens only on the Pi's Tailscale address, needs the token a phone got by pairing,
+  and can read and add files only inside the NAS drives. Anyone holding a paired, unlocked phone has
+  that access.
 - Shares need a password. The NAS firewall allows SSH and SMB from your local network and Tailscale.
 - The fan protocol is not authenticated: anyone on your Wi-Fi can control the fan.
 - The Google Tasks permission technically allows editing tasks; the app only changes whether one is
