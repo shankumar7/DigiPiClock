@@ -8,6 +8,7 @@ import display
 import google_agenda
 import home
 import presence
+import remote
 import tv
 
 PORT = 8080
@@ -247,4 +248,5 @@ if __name__ == '__main__':
         threading.Thread(target=tv.run, daemon=True).start()
         threading.Thread(target=presence.run, daemon=True).start()
         threading.Thread(target=desk_monitor.run, daemon=True).start()
+        threading.Thread(target=remote.run, args=(status, lambda: power('reboot')), daemon=True).start()
         server.serve_forever()

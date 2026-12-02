@@ -10,7 +10,7 @@ Issues and pull requests are welcome.
 
 ## Before opening a pull request
 ```bash
-for f in monitor display google_agenda home tv presence desk_monitor; do python3 "$f.py" --selftest; done
+for f in monitor display google_agenda home tv presence desk_monitor remote; do python3 "$f.py" --selftest; done
 ```
 Check interface changes at **800x480** with the fonts a Raspberry Pi has installed.
 Say what you tested on real hardware and what you did not.

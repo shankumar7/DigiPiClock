@@ -10,3 +10,8 @@ devices.json
 # Local notes, never published
 private/
 setup/nas.conf
+
+# Android build output and keys
+android/build/
+*.keystore
+*.apk

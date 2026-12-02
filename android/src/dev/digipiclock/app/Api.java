@@ -1,0 +1,125 @@
+package dev.digipiclock.app;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+
+/** Talks to remote.py on the Pi. Call from a background thread only. */
+final class Api {
+    /** Tailscale hands out addresses in 100.64.0.0/10; nothing else is ever contacted. */
+    private static final Pattern TAILNET =
+            Pattern.compile("100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){2}");
+
+    private final String base;
+    private final String token;
+
+    Api(String address, String token) throws IOException {
+        if (!isTailnet(address)) throw new IOException("Enter the Pi's Tailscale address (it starts with 100.)");
+        this.base = "http://" + address + ":8787";
+        this.token = token;
+    }
+
+    static boolean isTailnet(String address) {
+        return address != null && TAILNET.matcher(address).matches();
+    }
+
+    static String encode(String text) {
+        try {
+            return URLEncoder.encode(text, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private HttpURLConnection open(String method, String path) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        c.setRequestMethod(method);
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(60000);
+        c.setInstanceFollowRedirects(false);
+        if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+        return c;
+    }
+
+    private static String read(InputStream in) throws IOException {
+        if (in == null) return "";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] block = new byte[16384];
+        for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static JSONObject answer(HttpURLConnection c) throws IOException {
+        try {
+            int code = c.getResponseCode();
+            String text = read(code < 400 ? c.getInputStream() : c.getErrorStream());
+            JSONObject json = new JSONObject(text);
+            if (code >= 400) throw new IOException(json.optString("error", "Error " + code));
+            return json;
+        } catch (org.json.JSONException e) {
+            throw new IOException("Unexpected answer from the Pi");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    JSONObject get(String path) throws IOException {
+        return answer(open("GET", path));
+    }
+
+    /** Returns normally on success; throws with the Pi's message otherwise. */
+    JSONObject post(String path, JSONObject body) throws IOException {
+        HttpURLConnection c = open("POST", path);
+        byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setDoOutput(true);
+        c.setFixedLengthStreamingMode(data.length);
+        try (OutputStream out = c.getOutputStream()) {
+            out.write(data);
+        }
+        return check(answer(c));
+    }
+
+    JSONObject send(String method, String path, InputStream source, long length) throws IOException {
+        HttpURLConnection c = open(method, path);
+        c.setDoOutput(true);
+        c.setFixedLengthStreamingMode(length);
+        try (OutputStream out = c.getOutputStream()) {
+            copy(source, out);
+        }
+        return check(answer(c));
+    }
+
+    void download(String path, OutputStream out) throws IOException {
+        HttpURLConnection c = open("GET", "/api/file?path=" + encode(path));
+        try {
+            if (c.getResponseCode() != 200) throw new IOException("Could not download (" + c.getResponseCode() + ")");
+            long expected = c.getContentLengthLong();
+            try (InputStream in = c.getInputStream()) {
+                if (copy(in, out) != expected) throw new IOException("The download was cut off");
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static long copy(InputStream in, OutputStream out) throws IOException {
+        byte[] block = new byte[65536];
+        long total = 0;
+        for (int n; (n = in.read(block)) > 0; total += n) out.write(block, 0, n);
+        return total;
+    }
+
+    private static JSONObject check(JSONObject json) throws IOException {
+        if (!json.isNull("error")) throw new IOException(json.optString("error"));
+        return json;
+    }
+}

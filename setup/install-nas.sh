@@ -97,6 +97,8 @@ nets=$(lan_set)
 firewall() {
   local fan=""
   grep -qs 'udp dport 5625' /etc/nftables.nas && fan="    ip saddr { $nets } udp dport 5625 accept"
+  local app=""
+  grep -qs 'tcp dport 8787' /etc/nftables.nas && app='    iifname "tailscale0" tcp dport 8787 accept'
   cat <<N
 #!/usr/sbin/nft -f
 table inet nas
@@ -113,6 +115,7 @@ table inet nas {
     udp dport { 5353, 41641 } accept
     udp sport 67 udp dport 68 accept
 $fan
+$app
     udp dport 546 accept
   }
 }
