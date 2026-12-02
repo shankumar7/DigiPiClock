@@ -44,17 +44,28 @@
         .view.on { display: flex; animation: arrive var(--med) var(--ease); }
         @keyframes arrive { from { opacity: 0; transform: translateX(var(--from, 20px)); } }
 
-        /* Dock: always there on detail views; on the clock it appears when you tap. */
+        /* Dock: always there on detail views; on the clock it appears when you tap.
+           The icon carries the selection (a capsule behind it), the label stays readable underneath. */
         #dock { position: absolute; left: var(--edge); right: var(--edge); bottom: 10px; height: 66px; display: grid; grid-template-columns: repeat(7, 1fr);
-            background: var(--surface); border-radius: var(--r-big); z-index: 3; transition: transform 260ms var(--ease), opacity 260ms var(--ease), visibility 0s; }
-        body:not(.detail):not(.dock-open) #dock { transform: translateY(90px); opacity: 0; visibility: hidden; transition: transform 260ms var(--ease), opacity 260ms var(--ease), visibility 0s 260ms; }
-        #ink { position: absolute; top: 5px; bottom: 5px; left: 0; width: calc(100% / 7); padding: 0 5px; transition: transform 260ms var(--ease); }
-        #ink::after { content: ''; display: block; height: 100%; background: var(--accent); border-radius: var(--r); }
-        .tab { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-            color: var(--soft); font-size: .82rem; font-weight: 600; transition: color var(--fast), transform var(--fast) var(--ease); }
-        .tab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-        .tab.on { color: var(--on-accent); }
-        .tab:active { transform: scale(.93); }
+            background: var(--surface); border-radius: 24px; z-index: 3; text-shadow: none;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 0 0 1px var(--line), 0 14px 28px -12px rgba(0, 0, 0, .75);
+            transition: transform 320ms var(--ease), opacity 220ms var(--ease), visibility 0s; }
+        body:not(.detail):not(.dock-open) #dock { transform: translateY(90px) scale(.96); opacity: 0; visibility: hidden;
+            transition: transform 220ms var(--ease), opacity 180ms var(--ease), visibility 0s 220ms; }
+        #ink { position: absolute; top: 7px; left: 0; width: calc(100% / 7); height: 32px; display: flex; justify-content: center; pointer-events: none; transition: transform 340ms var(--ease); }
+        #ink::after { content: ''; width: 60px; height: 32px; border-radius: 16px; background: var(--accent); }
+        .tab { position: relative; z-index: 1; display: grid; grid-template-rows: 32px 16px; row-gap: 3px; justify-items: center; align-content: center;
+            color: var(--soft); font-size: .78rem; font-weight: 500; letter-spacing: .01em; border-radius: 20px; }
+        .tab svg { align-self: center; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+            transition: transform var(--fast) var(--ease), color var(--med) var(--ease); }
+        .tab span { line-height: 16px; transition: color var(--med) var(--ease); }
+        .tab.on { color: var(--ink); font-weight: 700; }
+        .tab.on svg { color: var(--on-accent); stroke-width: 2.3; animation: settle 340ms var(--ease); }
+        @keyframes settle { 40% { transform: scale(1.16); } }
+        .tab:active svg { transform: scale(.82); }
+        .tab:focus-visible { outline: 3px solid var(--warn); outline-offset: -3px; }
+        /* Screen is a setting, not a place: a hairline sets it apart. */
+        #screen-button::before { content: ''; position: absolute; left: 0; top: 18px; bottom: 18px; width: 1px; background: var(--line); }
 
         /* Clock */
         #view-clock { top: -60px; bottom: -88px; justify-content: flex-end; padding: 0 32px 32px; gap: 28px; text-shadow: 0 3px 24px rgba(0, 0, 0, .6); transition: transform 260ms var(--ease); }
@@ -253,8 +264,8 @@
         .slider:active i { transition: none; }
         .task { transition: opacity var(--med) var(--ease); }
         .task.done { opacity: .72; }
-        #dpad button:active svg, .tab:active svg { transform: scale(.86); }
-        #dpad svg, .tab svg { transition: transform var(--fast) var(--ease); }
+        #dpad button:active svg { transform: scale(.86); }
+        #dpad svg { transition: transform var(--fast) var(--ease); }
         /* Overlays leave as smoothly as they arrive, faster. */
         #power { display: flex; opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
         #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
