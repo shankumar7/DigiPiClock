@@ -237,6 +237,39 @@
         #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
         #shade.off { pointer-events: auto; }
 
+        /* ---- One surface for every view ---- */
+        .list, #fan, #tv, #desk, #heat, #facts, #services, .drive, .setting, .segmented {
+            background: var(--surface); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(255, 255, 255, .05); }
+        .drive.out { background: none; box-shadow: none; }
+        .btn:not(.on):not(.main) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); }
+        .segmented .btn:not(.on):not(.main), .segmented .btn.on { box-shadow: none; }
+        /* tasks: two matching panels */
+        #agenda { gap: var(--gap); }
+        .list { border-radius: var(--r-big); padding: 10px 16px; }
+        .list + .list { border-left: 0; padding-left: 12px; }
+        .list h2 { height: 28px; padding-left: 2px; }
+        .list li { height: 46px; }
+        #synced { height: 20px; line-height: 20px; margin-top: 6px; }
+        .list li + li:not(.more):not(.note) { border-top: 1px solid rgba(255, 255, 255, .06); }
+        .day { background: var(--raise); height: 38px; }
+        .tick svg { width: 28px; height: 28px; }
+        /* home: the panel's name is quiet, its state speaks */
+        #fan h2, #tv h2, #desk h2 { color: var(--soft); font-weight: 500; align-items: center; }
+        #fan h2 span, #tv h2 span, #desk h2 span { font-weight: 700; font-size: 1.15rem; }
+        /* timer: the count sits in the middle of whatever controls the mode needs */
+        #adjust[hidden] { display: none !important; }
+        /* system */
+        #facts { border-radius: var(--r-big); padding: 2px 18px; }
+        #facts > div + div { border-top-color: rgba(255, 255, 255, .06); }
+        /* screen: real switches, and night settings recede while night mode is off */
+        .setting .btn.switch { background: none; box-shadow: none; color: transparent; font-size: 0; min-width: 68px; padding: 0; position: relative; }
+        .switch::before { content: ''; position: absolute; left: 4px; top: 7px; width: 60px; height: 34px; border-radius: 17px; background: var(--line); transition: background-color var(--med) var(--ease); }
+        .switch::after { content: ''; position: absolute; left: 8px; top: 11px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); transition: transform var(--med) var(--ease), background-color var(--med) var(--ease); }
+        .switch.on::before { background: var(--accent); }
+        .switch.on::after { transform: translateX(26px); background: var(--on-accent); }
+        .night { transition: opacity var(--med) var(--ease); }
+        #settings.no-night .night { opacity: .45; }
+
         /* ---- Motion ---- */
         /* A view arrives in two or three steps, in reading order. Never a long list of stagger. */
         .view.on > *, .view.on #agenda > *, .view.on #system > *, .view.on #drives > * { animation: rise var(--slow) var(--ease) backwards; }
@@ -406,10 +439,10 @@
             <section class="view" id="view-screen" aria-label="Screen">
                 <div id="settings">
                     <div class="setting"><span>Day brightness</span><div class="stepper"><button class="btn" data-set="day" data-step="-1" aria-label="Day brightness down">&minus;</button><output id="set-day">--</output><button class="btn" data-set="day" data-step="1" aria-label="Day brightness up">+</button></div></div>
-                    <div class="setting"><span>Night mode</span><button class="btn" id="schedule" aria-pressed="false">Off</button><span>Off when phone leaves</span><button class="btn" id="away" aria-pressed="false">Off</button></div>
-                    <div class="setting"><span>Night brightness</span><div class="stepper"><button class="btn" data-set="night" data-step="-1" aria-label="Night brightness down">&minus;</button><output id="set-night">--</output><button class="btn" data-set="night" data-step="1" aria-label="Night brightness up">+</button></div></div>
-                    <div class="setting"><span>Night starts</span><div class="stepper"><button class="btn" data-set="start" data-step="-1" aria-label="Night start time down">&minus;</button><output id="set-start">--</output><button class="btn" data-set="start" data-step="1" aria-label="Night start time up">+</button></div></div>
-                    <div class="setting"><span>Night ends</span><div class="stepper"><button class="btn" data-set="end" data-step="-1" aria-label="Night end time down">&minus;</button><output id="set-end">--</output><button class="btn" data-set="end" data-step="1" aria-label="Night end time up">+</button></div></div>
+                    <div class="setting"><span>Night mode</span><button class="btn switch" id="schedule" aria-pressed="false" aria-label="Night mode">Off</button><span>Off when phone leaves</span><button class="btn switch" id="away" aria-pressed="false" aria-label="Screen off when phone leaves">Off</button></div>
+                    <div class="setting night"><span>Night brightness</span><div class="stepper"><button class="btn" data-set="night" data-step="-1" aria-label="Night brightness down">&minus;</button><output id="set-night">--</output><button class="btn" data-set="night" data-step="1" aria-label="Night brightness up">+</button></div></div>
+                    <div class="setting night"><span>Night starts</span><div class="stepper"><button class="btn" data-set="start" data-step="-1" aria-label="Night start time down">&minus;</button><output id="set-start">--</output><button class="btn" data-set="start" data-step="1" aria-label="Night start time up">+</button></div></div>
+                    <div class="setting night"><span>Night ends</span><div class="stepper"><button class="btn" data-set="end" data-step="-1" aria-label="Night end time down">&minus;</button><output id="set-end">--</output><button class="btn" data-set="end" data-step="1" aria-label="Night end time up">+</button></div></div>
                     <div id="screen-note" role="status"></div>
                 </div>
             </section>
@@ -787,7 +820,7 @@
             if ($('digits').textContent !== text) $('digits').textContent = text;
             $('phase').textContent = mode === 'pomo' ? `${PHASES[c.phase][1]}, round ${c.round} of 4` : '';
             $('start').textContent = running(mode) ? 'Pause' : (mode === 'watch' ? c.total > 0 : c.left < c.total) ? 'Resume' : 'Start';
-            $('adjust').style.visibility = mode === 'timer' ? 'visible' : 'hidden';
+            $('adjust').hidden = mode !== 'timer';
             $('skip').hidden = mode !== 'pomo';
             document.querySelectorAll('#modes .btn').forEach(b => {
                 b.classList.toggle('on', b.dataset.mode === mode);
@@ -894,6 +927,7 @@
             for (const key of ['day', 'night']) $(`set-${key}`).textContent = `${screen[key]}%`;
             for (const key of ['start', 'end']) $(`set-${key}`).textContent = timeOfDay(screen[key]);
             $('schedule').textContent = screen.schedule ? 'On' : 'Off';
+            $('settings').classList.toggle('no-night', !screen.schedule);
             $('schedule').classList.toggle('on', screen.schedule);
             $('schedule').setAttribute('aria-pressed', screen.schedule);
             $('away').textContent = screen.away_off ? 'On' : 'Off';
