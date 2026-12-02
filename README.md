@@ -166,6 +166,19 @@ sudo bash ~/DigiPiClock/setup/format-drive.sh /dev/disk/by-id/usb-YOUR_DRIVE
 It only accepts USB drives, refuses the system drive and drives already in `/etc/fstab`, and asks you
 to type the drive's model name. It prints the new UUID for `nas.conf`.
 
+## Remote printing (optional)
+
+Share a network printer through the Pi so you can print to it from your network or, with Tailscale,
+from anywhere. It needs a printer that supports driverless (IPP Everywhere) printing.
+
+```bash
+sudo bash ~/DigiPiClock/setup/install-printing.sh
+```
+
+Then add `ipp://<pi-address>:631/printers/DigiPi` on the device. Run it again if you reinstall the
+NAS, because the NAS installer rewrites the firewall. **Never forward port 631 on your router.**
+Anyone on your local network or tailnet can print.
+
 ## Google Tasks and Calendar (optional)
 
 You use **your own** Google Cloud project; no keys are included in this repository.
