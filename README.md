@@ -1,6 +1,6 @@
 <div align="center">
 
-# DigiPiClock
+<h1><img src="docs/logo.png" width="520" alt="DigiPiClock"></h1>
 
 **A Raspberry Pi desk clock that runs your desk.**
 
