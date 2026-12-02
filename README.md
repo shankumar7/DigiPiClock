@@ -20,7 +20,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 |---|---|
 | **Clock** | Large 12-hour time and date over a photo wallpaper that changes every minute |
 | **Tasks** | Open Google Tasks (tick off, with undo) and the next 7 days of your primary Google Calendar |
-| **Home** | Atomberg fan: power, speed 1 to 6 and sleep mode, over your own network |
+| **Home** | Atomberg fan and Google TV remote over your own network, with Study and Sleep buttons |
 | **Timer** | Countdown, stopwatch and Pomodoro, with a flashing alert and a beep if a speaker is connected |
 | **Storage** | Free and used space, filesystem and mount state of both USB drives |
 | **System** | CPU temperature and usage, power and throttling state, memory, network, uptime, services |
@@ -63,6 +63,7 @@ index.html (Chromium kiosk) <-> monitor.py on 127.0.0.1:8080 <-> Pi status, back
 | `google_agenda.py` | Google sign-in, Tasks and Calendar |
 | `display.py` | Backlight brightness and night schedule |
 | `home.py` | Local control of an Atomberg fan |
+| `tv.py` | Google TV remote and pairing |
 | `kiosk.sh` | Opens Chromium full screen; `lwrespawn` restarts it if it exits |
 | `setup/` | Install and repair scripts |
 | `docs/AUDIT_AND_PLAN.md` | Hardware audit, plan, changes and test results from the original build |
@@ -169,6 +170,23 @@ sudo bash setup/allow-fan-status.sh
 
 Commands use UDP, so the fan does not confirm receipt. Giving the fan a fixed address in your router
 helps.
+
+## Google TV (optional)
+
+```bash
+sudo bash setup/install-tv-support.sh
+```
+
+Add your TV to `~/.config/digipi/devices.json` on the Pi (its address or `.local` name), next to the
+fan: `"tv": {"host": "192.168.1.60"}`. With the TV on, pair once and type the code it shows:
+
+```bash
+python3 tv.py pair
+```
+
+The pairing key is stored in `~/.config/digipi/` and lets its holder control the TV, so keep it
+private. **Study** turns the TV off, sets the fan to 2 and starts a focus timer. **Sleep** turns the
+TV off and puts the fan at 1 in sleep mode.
 
 ## Privacy and security
 

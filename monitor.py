@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import display
 import google_agenda
 import home
+import tv
 
 PORT = 8080
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html')
@@ -128,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = json.dumps(display.apply()).encode(), 'application/json'
         elif self.path == '/api/fan':
             body, kind = json.dumps(home.status()).encode(), 'application/json'
+        elif self.path == '/api/tv':
+            body, kind = json.dumps(tv.status()).encode(), 'application/json'
         elif self.path == '/api/agenda':
             body, kind = json.dumps(google_agenda.agenda()).encode(), 'application/json'
         else:
@@ -150,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get('Origin') not in [f'http://{h}' for h in hosts]
                 or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
-        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan'):
+        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
@@ -168,6 +171,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = display.change(data)
             elif self.path == '/api/fan':
                 result = {'error': home.send(data)}
+            elif self.path == '/api/tv':
+                result = {'error': tv.send(data)}
             elif self.path == '/api/power':
                 result = {'error': power(data['action'])}
             else:
@@ -225,4 +230,5 @@ if __name__ == '__main__':
         server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
         threading.Thread(target=display.run, daemon=True).start()
         threading.Thread(target=home.listen, daemon=True).start()
+        threading.Thread(target=tv.run, daemon=True).start()
         server.serve_forever()

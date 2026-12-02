@@ -117,7 +117,21 @@
         #power .btn { background: var(--track); } #power .btn.main { background: var(--ink); }
 
         /* Home */
-        #fan { margin: auto var(--edge); background: var(--panel); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 22px; }
+        #rooms { padding: 14px var(--edge) 0; justify-content: flex-start; } #rooms span { flex: 1; } #rooms .btn { height: 48px; }
+        #fan[hidden], #tv[hidden] { display: none; }
+        #tv { margin: auto var(--edge); background: var(--panel); border-radius: 14px; padding: 12px 18px 6px; }
+        #tv h2 { font-size: 1.3rem; display: flex; justify-content: space-between; }
+        #tv h2 span { font-size: 1.05rem; font-weight: 600; color: var(--soft); }
+        #tv .btn { background: var(--track); min-width: 0; height: 52px; padding: 0 6px; font-size: 1rem; border-radius: 16px; }
+        #remote { display: flex; gap: 18px; align-items: center; margin-top: 8px; }
+        #dpad { display: grid; grid-template-columns: repeat(3, 68px); grid-template-rows: repeat(3, 62px); gap: 6px; flex: none; }
+        #dpad .btn { height: 62px; }
+        #dpad .up { grid-area: 1 / 2; } #dpad .left { grid-area: 2 / 1; } #dpad .ok-key { grid-area: 2 / 2; } #dpad .right { grid-area: 2 / 3; } #dpad .down { grid-area: 3 / 2; }
+        #tv .keys { flex: 1; display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }
+        .keys .btn { grid-column: span 4; }
+        .keys .btn:first-child { grid-column: span 3; } .keys .btn:nth-child(2), .keys .btn:nth-child(3) { grid-column: span 3; } .keys .btn:nth-child(4) { grid-column: span 3; }
+        #tv-note { min-height: 1.5em; text-align: center; color: var(--soft); font-size: .95rem; margin-top: 4px; }
+        #fan { margin: auto var(--edge); background: var(--panel); border-radius: 14px; padding: 18px 22px 10px; display: flex; flex-direction: column; gap: 18px; }
         #fan h2 { font-size: 1.75rem; display: flex; justify-content: space-between; align-items: baseline; }
         #fan h2 span { font-size: 1.15rem; font-weight: 600; color: var(--soft); }
         #fan .btn { background: var(--track); min-width: 130px; height: 64px; }
@@ -200,6 +214,13 @@
             </section>
 
             <section class="view" id="view-home" aria-label="Home">
+                <div class="buttons" id="rooms">
+                    <button class="btn on" data-room="fan" aria-pressed="true">Fan</button>
+                    <button class="btn" data-room="tv" aria-pressed="false">TV</button>
+                    <span></span>
+                    <button class="btn" data-scene="study">Study</button>
+                    <button class="btn" data-scene="sleep">Sleep</button>
+                </div>
                 <div id="fan">
                     <h2>Fan <span id="fan-state" role="status">Checking</span></h2>
                     <div class="buttons" id="speeds">
@@ -216,6 +237,31 @@
                         <button class="btn" data-fan="sleep">Sleep mode</button>
                     </div>
                     <p id="fan-note" role="status"></p>
+                </div>
+                <div id="tv" hidden>
+                    <h2>TV <span id="tv-state" role="status">Checking</span></h2>
+                    <div id="remote">
+                        <div id="dpad">
+                            <button class="btn up" data-key="DPAD_UP" aria-label="Up">&#9650;</button>
+                            <button class="btn left" data-key="DPAD_LEFT" aria-label="Left">&#9664;</button>
+                            <button class="btn ok-key" data-key="DPAD_CENTER" aria-label="OK">OK</button>
+                            <button class="btn right" data-key="DPAD_RIGHT" aria-label="Right">&#9654;</button>
+                            <button class="btn down" data-key="DPAD_DOWN" aria-label="Down">&#9660;</button>
+                        </div>
+                        <div class="keys">
+                            <button class="btn" data-key="POWER" aria-label="TV power">Power</button>
+                            <button class="btn" data-key="HOME" aria-label="TV home">Home</button>
+                            <button class="btn" data-key="BACK" aria-label="Back">Back</button>
+                            <button class="btn" data-key="MEDIA_PLAY_PAUSE" aria-label="Play or pause">Play / pause</button>
+                            <button class="btn" data-key="VOLUME_UP" aria-label="Volume up">Volume +</button>
+                            <button class="btn" data-key="VOLUME_DOWN" aria-label="Volume down">Volume &minus;</button>
+                            <button class="btn" data-key="VOLUME_MUTE" aria-label="Mute">Mute</button>
+                            <button class="btn" data-app="youtube">YouTube</button>
+                            <button class="btn" data-app="netflix">Netflix</button>
+                            <button class="btn" data-app="prime">Prime Video</button>
+                        </div>
+                    </div>
+                    <p id="tv-note" role="status"></p>
                 </div>
             </section>
 
@@ -371,7 +417,7 @@
             });
             armReturn();
             if (name === 'tasks') loadAgenda();
-            else if (name === 'home') loadFan();
+            else if (name === 'home') loadHome();
             else if (name === 'screen') sendDisplay();
             else if (name === 'storage' || name === 'system') refresh();
         }
@@ -458,7 +504,7 @@
         // The clock shows no status, so poll only while a details view is open.
         setInterval(() => {
             if (view === 'tasks') loadAgenda(); // cheap: the service caches Google's answer for 5 minutes
-            else if (view === 'home') loadFan();
+            else if (view === 'home') loadHome();
             else if ((view === 'storage' || view === 'system') && Date.now() - polled >= 4500) refresh();
         }, 5000);
 
@@ -758,6 +804,69 @@
             } catch (e) { /* the message above stands */ }
             $('fan-note').textContent = error || 'Sent';
             setTimeout(loadFan, 1500);
+        });
+
+        // --- TV and scenes ---
+        let room = 'fan';
+        function loadHome() { if (room === 'fan') loadFan(); else loadTv(); }
+        function showRoom(name) {
+            room = name;
+            $('fan').hidden = name !== 'fan';
+            $('tv').hidden = name !== 'tv';
+            document.querySelectorAll('[data-room]').forEach(b => {
+                b.classList.toggle('on', b.dataset.room === name);
+                b.setAttribute('aria-pressed', b.dataset.room === name);
+            });
+            loadHome();
+        }
+        async function loadTv() {
+            try {
+                const r = await fetch('/api/tv', { signal: AbortSignal.timeout(8000) });
+                if (!r.ok) throw new Error(r.status);
+                const t = await r.json();
+                $('tv-state').textContent = !t.configured ? 'Not set up' : t.state === 'pair' ? 'Needs pairing'
+                    : t.state !== 'ok' ? 'Not responding' : !t.on ? 'Off'
+                    : t.muted ? 'On, muted' : t.volume === null ? 'On' : `On, volume ${t.volume}`;
+            } catch (e) { $('tv-state').textContent = 'Unavailable'; }
+        }
+        async function command(path, change) {
+            try {
+                const r = await post(path, change);
+                if (r.ok) return (await r.json()).error;
+            } catch (e) { /* the message below stands */ }
+            return 'No answer from the Pi.';
+        }
+        $('tv').addEventListener('click', async e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            armReturn();
+            const error = await command('/api/tv', b.dataset.key ? { key: b.dataset.key } : { app: b.dataset.app });
+            $('tv-note').textContent = error || '';
+            setTimeout(loadTv, 800);
+        });
+        const SCENES = {
+            study: { fan: [{ power: true }, { speed: 2 }], say: 'Study: TV off, fan at 2, focus timer started.' },
+            sleep: { fan: [{ speed: 1 }, { sleep: true }], say: 'Sleep: TV off, fan at 1 in sleep mode.' }
+        };
+        async function runScene(name) {
+            const note = $(room === 'fan' ? 'fan-note' : 'tv-note');
+            note.textContent = 'Working';
+            const errors = [await command('/api/tv', { off: true })];
+            for (const change of SCENES[name].fan) errors.push(await command('/api/fan', change));
+            if (name === 'study' && !running('pomo')) {
+                clocks.pomo.end = Date.now() + clocks.pomo.left;
+                drawTimer();
+            }
+            const failed = [...new Set(errors.filter(Boolean))];
+            note.textContent = failed.length ? failed.join(' ') : SCENES[name].say;
+            setTimeout(loadHome, 1500);
+        }
+        $('rooms').addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            armReturn();
+            if (b.dataset.room) showRoom(b.dataset.room);
+            else runScene(b.dataset.scene);
         });
 
         // --- Power menu (always asks twice) ---
