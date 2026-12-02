@@ -101,3 +101,4 @@ Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs
 - Interface redesigned 2026-12-02: bottom dock, hidden on the clock until tapped; spacing checked with the Pi's fonts (7 inch, 800x480).
 - Kiosk runs without D-Bus (no keyring prompt) and the on-screen keyboard is disabled for the desktop user.
 - Screen-off when the phone leaves the network added (ARP presence, backlight brightness 0, no root).
+- Phone-leaves screen off confirmed 2026-12-02: off about 5 minutes after the phone disconnected; back on reconnect (owner).
