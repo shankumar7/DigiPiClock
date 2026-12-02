@@ -18,6 +18,7 @@ except ImportError:  # the rest of the dashboard must keep working without it
 DIR = os.path.expanduser('~/.config/digipi')
 CONFIG_FILE = os.path.join(DIR, 'devices.json')
 CERT, KEY = os.path.join(DIR, 'tv-cert.pem'), os.path.join(DIR, 'tv-key.pem')
+PAIRED = os.path.join(DIR, 'tv-paired')  # written only after a successful pairing
 KEYS = ('POWER', 'HOME', 'BACK', 'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'DPAD_CENTER',
         'VOLUME_UP', 'VOLUME_DOWN', 'VOLUME_MUTE', 'MEDIA_PLAY_PAUSE')
 APPS = {'youtube': 'https://www.youtube.com', 'netflix': 'https://www.netflix.com/title',
@@ -55,7 +56,7 @@ async def keep_connected():
     global _remote, _state
     while True:
         address = host()
-        if address and os.path.exists(CERT) and (_remote is None or _state == 'pair' or _remote.host != address):
+        if address and os.path.exists(PAIRED) and (_remote is None or _state == 'pair' or _remote.host != address):
             if _remote:
                 _remote.disconnect()
                 _remote = None
@@ -70,7 +71,7 @@ async def keep_connected():
             except (CannotConnect, ConnectionClosed, OSError, asyncio.TimeoutError):
                 remote.disconnect()
                 _state = 'offline'
-        elif address and not os.path.exists(CERT):
+        elif address and not os.path.exists(PAIRED):
             _state = 'pair'
         await asyncio.sleep(20)
 
@@ -158,11 +159,14 @@ async def pair():
         await remote.async_start_pairing()
     except (CannotConnect, ConnectionClosed):
         sys.exit(f'Cannot reach the TV at {address}. Turn it on and check the address in {CONFIG_FILE}.')
-    code = input('Type the code shown on the TV: ').strip()
+    code = input('Type the 6-character code shown on the TV (digits and letters A to F): ').strip()
     try:
         await remote.async_finish_pairing(code)
-    except (InvalidAuth, ConnectionClosed, ValueError) as e:
-        sys.exit(f'Pairing failed ({e}). Run it again for a new code.')
+    except InvalidAuth:
+        sys.exit('PAIRING FAILED: that code does not match. Run it again for a new code.')
+    except (ConnectionClosed, ValueError) as e:
+        sys.exit(f'PAIRING FAILED: the TV closed the pairing screen ({e}). Run it again.')
+    open(PAIRED, 'w').close()
     print('PAIRED')
 
 
