@@ -1,22 +1,43 @@
+<div align="center">
+
 # DigiPiClock
 
-A touchscreen desk clock for the Raspberry Pi that can also be a small home NAS and a control panel
-for a fan and a TV. One HTML page and a few Python files: no framework, no build step, no server of
-its own in the cloud.
+**A Raspberry Pi desk clock that runs your desk.**
 
+A touchscreen clock that can also be a small home NAS and a control panel for your fan, TV and monitor.
+
+[![checks](https://github.com/shankumar7/DigiPiClock/actions/workflows/checks.yml/badge.svg)](https://github.com/shankumar7/DigiPiClock/actions/workflows/checks.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8fd6ff.svg)](LICENSE)
+![Platform: Raspberry Pi OS](https://img.shields.io/badge/platform-Raspberry%20Pi%20OS-8fd6ff.svg)
+![Screen: 800x480](https://img.shields.io/badge/screen-800%C3%97480-8fd6ff.svg)
+
+[Website](https://shankumar7.github.io/DigiPiClock/) · [Quick start](#quick-start-the-clock) · [NAS](#nas-share-your-usb-drives-optional) · [Devices](#devices-on-your-network-optional) · [Troubleshooting](#troubleshooting)
+
+<img src="docs/screenshots/clock.png" width="640" alt="The clock view: date and very large time over a landscape photo">
+
+</div>
+
+One HTML page and a few Python files: no framework, no build step, no server of its own in the cloud.
 Everything beyond the clock is **optional**. Start with the clock and add what you have.
+
+## Contents
+
+[Screenshots](#screenshots) · [Features](#features) · [Requirements](#requirements) · [How it works](#how-it-works) ·
+[Quick start](#quick-start-the-clock) · [Touch controls](#using-the-touchscreen) · [NAS](#nas-share-your-usb-drives-optional) ·
+[Printing](#remote-printing-optional) · [Google](#google-tasks-and-calendar-optional) · [Devices](#devices-on-your-network-optional) ·
+[Files](#files) · [Security](#security) · [Maintenance](#maintenance) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
 ## Screenshots
 
-| Clock | Tasks |
+| Tasks and calendar | Focus timer |
 |---|---|
-| ![Clock view: date and very large 12-hour time over a photo](docs/screenshots/clock.png) | ![Tasks view: the next 7 days of events beside a task list](docs/screenshots/tasks.png) |
-| **Home: fan** | **Home: TV** |
-| ![Fan controls with six rising speed columns](docs/screenshots/home.png) | ![TV remote with a round direction pad and app buttons](docs/screenshots/tv.png) |
-| **Timer** | **Storage** |
-| ![Timer view in Pomodoro mode with a progress bar](docs/screenshots/timer.png) | ![Storage view: two drives shown as vessels filled to their usage](docs/screenshots/storage.png) |
+| ![Calendar events beside a task list](docs/screenshots/tasks.png) | ![Pomodoro timer with a progress bar](docs/screenshots/timer.png) |
+| **Fan** | **TV** |
+| ![Fan speed as six rising columns](docs/screenshots/home.png) | ![TV remote with a direction pad and app buttons](docs/screenshots/tv.png) |
+| **Desk monitor** | **Storage** |
+| ![Monitor input buttons with brightness and volume bars](docs/screenshots/monitor.png) | ![Two drives drawn as vessels filled to their usage](docs/screenshots/storage.png) |
 | **System** | |
-| ![System view: CPU temperature, network, memory, uptime and services](docs/screenshots/system.png) | |
+| ![Temperature, network, memory, uptime and services](docs/screenshots/system.png) | |
 
 Captured at 800x480. All tasks, events, drives, addresses and readings shown are sample data.
 Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hRENuotI), via picsum.photos.
@@ -47,6 +68,20 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 
 Tested on a Raspberry Pi 4, Raspberry Pi OS based on Debian 13 "trixie", and the official 7-inch
 800x480 display. Other hardware, sizes and desktops are untested.
+
+## How it works
+
+```mermaid
+flowchart LR
+  screen["Touchscreen<br>index.html in Chromium"] <--> service["monitor.py<br>127.0.0.1 only"]
+  service --> pi["Pi status<br>and backlight"]
+  service -.-> google["Google Tasks<br>and Calendar"]
+  service -.-> devices["Fan, TV,<br>phone, monitor"]
+  drives["USB drives"] --> samba["Samba shares"] --> you["Your computers<br>and phone"]
+```
+
+Dotted lines are optional parts. The file shares run on their own: they keep working if the screen
+stops, and the screen keeps working if they stop.
 
 ## Quick start: the clock
 
@@ -392,8 +427,8 @@ the `include "/etc/nftables.nas"` line in `/etc/nftables.conf`; restore `smb.con
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep it dependency-light, run the self-tests, and never
-commit anything from your private settings files.
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security
+problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

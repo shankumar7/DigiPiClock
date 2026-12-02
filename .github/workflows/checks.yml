@@ -1,0 +1,20 @@
+name: checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python self-tests
+        run: |
+          for f in monitor display google_agenda home tv presence desk_monitor; do python3 "$f.py" --selftest; done
+      - name: Shell syntax
+        run: |
+          for f in setup/*.sh kiosk.sh; do bash -n "$f"; done
+      - name: Page script and JSON
+        run: |
+          python3 -c "import re;print(re.search(r'<script>(.*)</script>',open('index.html').read(),re.S)[1])" > /tmp/page.js
+          node --check /tmp/page.js
+          python3 -m json.tool devices.example.json > /dev/null
