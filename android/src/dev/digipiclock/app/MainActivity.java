@@ -154,7 +154,7 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(22), dp(18), dp(18), dp(12));
         LinearLayout words = ui.column();
-        title = ui.text("", 30, Ui.INK, true);
+        title = ui.serif("", 32);
         title.setAccessibilityHeading(true);
         subtitle = ui.text("", 13.5f, Ui.SOFT, false);
         words.addView(title);
@@ -185,11 +185,11 @@ public class MainActivity extends Activity {
 
         // navigation with a highlight that slides to the chosen tab
         FrameLayout nav = new FrameLayout(this);
-        nav.setBackground(ui.shape(Ui.SURFACE, 32));
+        nav.setBackground(ui.framed(Ui.SURFACE, 22));
         LinearLayout.LayoutParams around = new LinearLayout.LayoutParams(-1, dp(70));
         around.setMargins(dp(12), dp(8), dp(12), dp(10));
         pill = new View(this);
-        pill.setBackground(ui.shape(Ui.ACCENT, 17));
+        pill.setBackground(ui.shape(Ui.ACCENT, 11));
         nav.addView(pill, new FrameLayout.LayoutParams(dp(54), dp(34)));
         bar = new LinearLayout(this);
         for (int i = 0; i < TITLES.length; i++) {
@@ -365,7 +365,7 @@ public class MainActivity extends Activity {
         Transfer(String what) {
             this.what = what;
             label = ui.text(what, 14, Ui.INK, true);
-            box.setBackground(ui.shape(Ui.RAISE, 22));
+            box.setBackground(ui.framed(Ui.RAISE, 16));
             box.addView(label);
             progress.setMax(100);
             progress.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
@@ -408,15 +408,15 @@ public class MainActivity extends Activity {
         e.setInputType(type);
         e.setTextSize(17);
         e.setTextColor(Ui.INK);
-        e.setHintTextColor(0xFF7C8794);
+        e.setHintTextColor(0xFF7E877D);
         e.setPadding(dp(18), dp(15), dp(18), dp(15));
-        e.setBackground(ui.shape(Ui.RAISE, 18));
+        e.setBackground(ui.shape(Ui.RAISE, 14));
         return e;
     }
 
     private void pairing() {
         LinearLayout box = ui.card();
-        box.addView(ui.text("Connect to your Pi", 20, Ui.INK, true));
+        box.addView(ui.serif("Connect to your Pi", 22));
         ui.gap(box, ui.text("1. Switch Tailscale on in this phone.\n2. On the Pi run  python3 DigiPiClock/remote.py pair\n3. Type what it shows.", 14, Ui.SOFT, false), 10);
         EditText address = field("Address, 100.x.y.z", prefs.getString("address", ""), InputType.TYPE_CLASS_PHONE);
         EditText code = field("8-digit code", "", InputType.TYPE_CLASS_NUMBER);

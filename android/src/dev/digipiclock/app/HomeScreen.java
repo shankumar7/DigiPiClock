@@ -1,7 +1,6 @@
 package dev.digipiclock.app;
 
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
@@ -24,22 +23,20 @@ final class HomeScreen {
 
         LinearLayout hero = ui.column();
         hero.setPadding(ui.dp(22), ui.dp(18), ui.dp(22), ui.dp(20));
-        GradientDrawable sky = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF17405A, 0xFF101A28});
-        sky.setCornerRadius(ui.dp(30));
-        hero.setBackground(sky);
+        hero.setBackground(ui.framed(Ui.SURFACE, 20));
         TextClock time = new TextClock(app);
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("HH:mm");
         time.setTextSize(64);
         time.setTextColor(Ui.INK);
-        time.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        time.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         time.setIncludeFontPadding(false);
         hero.addView(time);
         TextClock date = new TextClock(app);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
         date.setTextSize(15);
-        date.setTextColor(0xFFC4D6E5);
+        date.setTextColor(Ui.ACCENT);
         ui.gap(hero, date, 6);
         TextView link = ui.text("●  Reaching the Pi…", 13.5f, Ui.SOFT, true);
         ui.gap(hero, link, 18);

@@ -144,10 +144,10 @@ final class PrintScreen {
 
     private static int inkColor(String name) {
         String n = name.toLowerCase(java.util.Locale.ROOT);
-        if (n.contains("cyan")) return 0xFF33C6F4;
-        if (n.contains("magenta")) return 0xFFF062C0;
-        if (n.contains("yellow")) return 0xFFFFD84D;
-        return n.contains("black") ? 0xFFD5DCE4 : Ui.ACCENT;
+        if (n.contains("cyan")) return 0xFF5FA8BC;
+        if (n.contains("magenta")) return 0xFFB5658C;
+        if (n.contains("yellow")) return 0xFFD9BC5C;
+        return n.contains("black") ? 0xFFD8D3C7 : Ui.ACCENT;
     }
 
     private void jobs(JSONArray jobs) throws org.json.JSONException {
@@ -317,7 +317,7 @@ final class PrintScreen {
         options.removeAllViews();
         options.addView(ui.label("Print settings"));
         LinearLayout main = ui.card();
-        TextView count = ui.text(String.valueOf(copies), 28, Ui.INK, true);
+        TextView count = ui.serif(String.valueOf(copies), 30);
         count.setGravity(Gravity.CENTER);
         count.setContentDescription("Copies");
         TextView less = ui.button("−", false, () -> {

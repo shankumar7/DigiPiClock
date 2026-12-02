@@ -22,7 +22,7 @@ final class SettingsScreen {
         Ui ui = app.ui;
         app.subtitle("App, pairing and the Pi");
         LinearLayout update = ui.card();
-        update.addView(ui.text("DigiPi " + Updater.installed(app), 20, Ui.INK, true));
+        update.addView(ui.serif("DigiPi " + Updater.installed(app), 22));
         TextView state = ui.text(available == null ? "Updates come from this project's GitHub releases."
                 : "Version " + available.version + " is available (" + FilesScreen.size(available.size) + ").", 14, available == null ? Ui.SOFT : Ui.ACCENT, false);
         ui.gap(update, state, 6);

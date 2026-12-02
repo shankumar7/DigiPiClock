@@ -46,7 +46,7 @@ final class RemoteScreen {
     private void fan() {
         Ui ui = app.ui;
         LinearLayout box = ui.card();
-        TextView state = ui.text("Fan", 22, Ui.INK, true);
+        TextView state = ui.serif("Fan", 24);
         box.addView(state);
         FanBars bars = new FanBars(app, speed -> {
             state.setText("Speed " + speed);
@@ -70,7 +70,7 @@ final class RemoteScreen {
 
         // a round direction pad: four arrows around OK
         FrameLayout pad = new FrameLayout(app);
-        GradientDrawable disc = ui.shape(Ui.SURFACE, 0);
+        GradientDrawable disc = ui.framed(Ui.SURFACE, 0);
         disc.setShape(GradientDrawable.OVAL);
         pad.setBackground(disc);
         arrow(pad, "▲", "Up", "DPAD_UP", Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -80,6 +80,7 @@ final class RemoteScreen {
         TextView ok = ui.button("OK", true, () -> app.command("/api/tv", "key", "DPAD_CENTER"));
         ok.setTextSize(18);
         ok.setBackground(ui.pressable(Ui.ACCENT, 48));
+        ok.setTypeface(android.graphics.Typeface.SERIF);
         pad.addView(ok, new FrameLayout.LayoutParams(ui.dp(96), ui.dp(96), Gravity.CENTER));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ui.dp(256), ui.dp(256));
         p.gravity = Gravity.CENTER_HORIZONTAL;

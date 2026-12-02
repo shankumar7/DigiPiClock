@@ -38,7 +38,7 @@ final class Ring extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float d = getResources().getDisplayMetrics().density, stroke = 10 * d, r = (getHeight() - stroke) / 2;
+        float d = getResources().getDisplayMetrics().density, stroke = 6 * d, r = (getHeight() - stroke) / 2;
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -50,7 +50,7 @@ final class Ring extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Ui.INK);
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        paint.setTypeface(Typeface.SERIF);
         paint.setTextSize(24 * d);
         canvas.drawText(center, cx, cy + 8 * d, paint);
     }
