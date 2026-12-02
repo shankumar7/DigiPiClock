@@ -95,3 +95,4 @@ Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs
 - Timer, stopwatch, Pomodoro, brightness and night mode added.
 - Power menu added (shut down and restart via logind; single-drive eject not included).
 - Home tab added for the Atomberg fan (local UDP). Power on and speed 2 verified from the Pi.
+- Fan status firewall rule applied 2026-12-02; owner confirmed the fan controls work from the touchscreen.
