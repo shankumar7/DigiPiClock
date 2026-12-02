@@ -209,6 +209,11 @@ python3 presence.py setup 192.168.1.23
 
 3. On the clock, open **Screen** and switch on **Off when phone leaves**.
 
+If your home has more than one Wi-Fi name on the same network (for example the provider's router
+plus your own in access-point mode), connect the phone to each and run `setup` again each time.
+Every saved identity counts as home. `python3 presence.py forget` starts over. This cannot work if one
+of the routers puts the phone on a separate network.
+
 The screen goes dark after the phone has been missing for 5 minutes and returns within about a minute
 of it coming back. A touch lights it for 30 seconds. Turning off the phone's Wi-Fi counts as leaving.
 

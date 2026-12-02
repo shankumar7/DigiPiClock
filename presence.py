@@ -3,7 +3,7 @@
 
 Set up once, with the phone connected to Wi-Fi (its address is in the phone's Wi-Fi settings):
     python3 presence.py setup 192.168.x.y
-On iPhone set Private Wi-Fi Address to "Fixed" (or off) for the home network, so it keeps one hardware address.
+Run setup once for each Wi-Fi name the phone uses. On iPhone set Private Wi-Fi Address to "Fixed" (or off) for the home network, so it keeps one hardware address.
 """
 import json, os, re, socket, subprocess, sys, time
 
@@ -14,15 +14,23 @@ CHECK_EVERY, SETTLE = 30, 10
 _last_seen = None  # monotonic time; None until watching has started
 
 
-def phone():
+def entry(p):
     try:
-        with open(CONFIG_FILE) as f:
-            p = json.load(f)['phone']
         socket.inet_aton(p['ip'])
         mac = p['mac'].lower()
         return {'ip': p['ip'], 'mac': mac} if re.fullmatch(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', mac) else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, KeyError, TypeError, AttributeError):
         return None
+
+
+def phones():
+    """Saved identities: a phone may use a different hardware address on each Wi-Fi name."""
+    try:
+        with open(CONFIG_FILE) as f:
+            saved = json.load(f)['phone']
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [e for e in map(entry, saved if isinstance(saved, list) else [saved]) if e]
 
 
 def neighbours():
@@ -50,19 +58,21 @@ def poke(address):
 def check(now=None, table=neighbours, send=poke, pause=time.sleep):
     """One round. Updates when the phone was last seen."""
     global _last_seen
-    p = phone()
+    saved = phones()
     now = time.monotonic() if now is None else now
-    if not p:
+    if not saved:
         _last_seen = None
         return
     if _last_seen is None:
         _last_seen = now  # assume home until it has been missing for a while
     try:
-        known = find(table(), p['mac'])[0]
-        for address in {p['ip'], known} - {None}:  # follow a new address from the router
+        before = table()
+        addresses = {p['ip'] for p in saved} | {find(before, p['mac'])[0] for p in saved}  # follow new addresses
+        for address in addresses - {None}:
             send(address)
         pause(SETTLE)
-        if find(table(), p['mac'])[1]:
+        after = table()
+        if any(find(after, p['mac'])[1] for p in saved):
             _last_seen = now
     except (OSError, subprocess.SubprocessError):
         _last_seen = now  # our own network is down: that says nothing about the phone
@@ -70,7 +80,7 @@ def check(now=None, table=neighbours, send=poke, pause=time.sleep):
 
 def state(now=None):
     """'unset', 'home' or 'away'."""
-    if not phone():
+    if not phones():
         return 'unset'
     now = time.monotonic() if now is None else now
     return 'away' if _last_seen is not None and now - _last_seen > AWAY_AFTER else 'home'
@@ -98,21 +108,37 @@ def setup(ip):
             data = json.load(f)
     except FileNotFoundError:
         data = {}
-    data['phone'] = {'ip': ip, 'mac': mac}
+    # Added alongside earlier ones (newest last, at most four); "forget" starts again.
+    others = [p for p in phones() if p['mac'] != mac.lower() and p['ip'] != ip]
+    data['phone'] = (others + [{'ip': ip, 'mac': mac.lower()}])[-4:]
     os.makedirs(os.path.dirname(CONFIG_FILE), mode=0o700, exist_ok=True)
     with os.fdopen(os.open(CONFIG_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
         json.dump(data, f)
-    print(f'PHONE SAVED ({mac})')
+    print(f'PHONE SAVED ({mac}); {len(data["phone"])} on record')
+
+
+def forget():
+    try:
+        with open(CONFIG_FILE) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return
+    data.pop('phone', None)
+    with open(CONFIG_FILE, 'w') as f:
+        json.dump(data, f)
+    print('PHONE FORGOTTEN')
 
 
 def selftest():
-    global phone, _last_seen
+    global phones, _last_seen
     mac = 'aa:bb:cc:dd:ee:ff'
     here = f'192.168.1.9 dev eth0 lladdr {mac} REACHABLE\n'
     gone = f'192.168.1.9 dev eth0 lladdr {mac} STALE\n192.168.1.9 dev wlan0 FAILED\n'
     assert find(here, mac) == ('192.168.1.9', True) and find(gone, mac) == ('192.168.1.9', False)
     assert find(here, 'aa:bb:cc:dd:ee:00') == (None, False)
-    real, phone = phone, lambda: {'ip': '192.168.1.9', 'mac': mac}
+    assert entry({'ip': '192.168.1.9', 'mac': mac.upper()})['mac'] == mac and entry({'ip': 'x', 'mac': mac}) is None
+    other = {'ip': '192.168.1.30', 'mac': 'aa:bb:cc:00:00:01'}
+    real, phones = phones, lambda: [other, {'ip': '192.168.1.9', 'mac': mac}]  # second identity is the one at home
     quiet = dict(send=lambda a: None, pause=lambda s: None)
     try:
         _last_seen = None
@@ -127,16 +153,18 @@ def selftest():
             raise OSError('network down')
         check(9000, broken, **quiet)
         assert state(9000) == 'home'
-        phone = lambda: None
+        phones = lambda: []
         assert state(99999) == 'unset'
     finally:
-        phone, _last_seen = real, None
+        phones, _last_seen = real, None
     print('presence selftest ok')
 
 
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == 'setup':
         setup(sys.argv[2])
+    elif sys.argv[1:] == ['forget']:
+        forget()
     elif sys.argv[1:] == ['--selftest']:
         selftest()
     else:
