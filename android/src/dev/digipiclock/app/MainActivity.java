@@ -1,67 +1,76 @@
 package dev.digipiclock.app;
 
+import android.animation.LayoutTransition;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.AssetFileDescriptor;
+import android.content.pm.PackageInstaller;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
-import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/** The frame every screen sits in: header, content, transfers and navigation. */
 public class MainActivity extends Activity {
-    private static final int INK = 0xFFF4F6F8, SOFT = 0xFFB6C0CC, SURFACE = 0xFF151B23, RAISE = 0xFF232C38,
-            ACCENT = 0xFF8FD6FF, ON_ACCENT = 0xFF06131C, GROUND = 0xFF090C10;
-    private static final int PICK_UPLOAD = 1, PICK_PRINT = 2;
+    static final int PICK_UPLOAD = 1, PICK_PRINT = 2;
+    static final int HOME = 0, FILES = 1, REMOTE = 2, PRINT = 3, SETTINGS = 4;
+    private static final String[] TITLES = {"Home", "Files", "Remote", "Print", "Settings"};
+    private static final int[] ICONS = {R.drawable.ic_home, R.drawable.ic_files, R.drawable.ic_control,
+            R.drawable.ic_print, R.drawable.ic_settings};
 
-    private final ExecutorService worker = Executors.newFixedThreadPool(2);
-    private SharedPreferences prefs;
-    private Api api;
-    private LinearLayout content;
-    private final Button[] tabs = new Button[4];
-    private int tab = 0;
-    private String folder = "";
-    private Uri toPrint;
-    private int copies = 1;
-    private boolean gray = false;
+    private final ExecutorService worker = Executors.newFixedThreadPool(4);
+    SharedPreferences prefs;
+    Ui ui;
+    Api api;
+
+    private TextView title, subtitle;
+    private ScrollView scroll;
+    private LinearLayout content, bar, transfers;
+    /** Below the content and above the navigation, for a screen's main action. */
+    LinearLayout footer;
+    private View pill;
+    private final ImageView[] icons = new ImageView[5];
+    private final TextView[] labels = new TextView[5];
+    private View updateDot;
+
+    int tab = HOME;
     private int generation = 0; // answers for a screen that has been left are ignored
+    private boolean visible = false;
+
+    final FilesScreen files = new FilesScreen(this);
+    final PrintScreen print = new PrintScreen(this);
+    private final HomeScreen home = new HomeScreen(this);
+    private final RemoteScreen remote = new RemoteScreen(this);
+    final SettingsScreen settings = new SettingsScreen(this);
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ui = new Ui(this);
         prefs = getSharedPreferences("digipi", MODE_PRIVATE);
         connect();
         build();
-        accept(getIntent());
+        if (!accept(getIntent())) show(HOME);
+        settings.checkForUpdate(false);
     }
 
     @Override
@@ -71,151 +80,227 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+    }
+
+    @Override
+    protected void onStop() {
+        visible = false;
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         worker.shutdown();
         super.onDestroy();
     }
 
-    private void accept(Intent intent) {
-        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+    /** A shared file to print, or the result of installing an update. */
+    private boolean accept(Intent intent) {
+        if (intent == null) return false;
+        if (Updater.INSTALL_STATUS.equals(intent.getAction())) {
+            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) startActivity(confirm);
+            } else if (status != PackageInstaller.STATUS_SUCCESS) {
+                toast("The update was not installed. " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            }
+            return false;
+        }
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
             Uri shared = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (shared != null && "content".equals(shared.getScheme())) {
-                toPrint = shared;
-                show(2);
-                return;
+                print.choose(shared);
+                return true;
             }
         }
-        show(tab);
+        return false;
     }
 
-    private void connect() {
+    void connect() {
         api = null;
-        String address = prefs.getString("address", null), token = prefs.getString("token", null);
+        String token = prefs.getString("token", null);
         if (token == null) return;
         try {
-            api = new Api(address, token);
+            api = new Api(prefs.getString("address", null), token);
         } catch (java.io.IOException e) {
             toast(e.getMessage());
         }
     }
 
-    // ---- layout ----
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+    int dp(float value) {
+        return ui.dp(value);
     }
 
-    private GradientDrawable round(int color) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(14));
-        return d;
+    void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
+
+    // ---------------- frame ----------------
 
     private void build() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(GROUND);
+        LinearLayout root = ui.column();
+        root.setBackgroundColor(Ui.GROUND);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
-        ScrollView scroll = new ScrollView(this);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(12), dp(16), dp(24));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(22), dp(18), dp(18), dp(12));
+        LinearLayout words = ui.column();
+        title = ui.text("", 30, Ui.INK, true);
+        title.setAccessibilityHeading(true);
+        subtitle = ui.text("", 13.5f, Ui.SOFT, false);
+        words.addView(title);
+        words.addView(subtitle);
+        header.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.icon);
+        mark.setClipToOutline(true);
+        mark.setBackground(ui.shape(Ui.GROUND, 12));
+        header.addView(mark, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        root.addView(header);
+
+        scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        content = ui.column();
+        content.setPadding(dp(16), dp(4), dp(16), dp(24));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(dp(8), dp(6), dp(8), dp(8));
-        String[] names = {"Files", "Control", "Print", "Status"};
-        for (int i = 0; i < names.length; i++) {
+
+        transfers = ui.column();
+        transfers.setPadding(dp(16), 0, dp(16), 0);
+        transfers.setLayoutTransition(new LayoutTransition());
+        root.addView(transfers);
+        footer = ui.column();
+        footer.setPadding(dp(16), 0, dp(16), 0);
+        root.addView(footer);
+
+        // navigation with a highlight that slides to the chosen tab
+        FrameLayout nav = new FrameLayout(this);
+        nav.setBackground(ui.shape(Ui.SURFACE, 32));
+        LinearLayout.LayoutParams around = new LinearLayout.LayoutParams(-1, dp(70));
+        around.setMargins(dp(12), dp(8), dp(12), dp(10));
+        pill = new View(this);
+        pill.setBackground(ui.shape(Ui.ACCENT, 17));
+        nav.addView(pill, new FrameLayout.LayoutParams(dp(54), dp(34)));
+        bar = new LinearLayout(this);
+        for (int i = 0; i < TITLES.length; i++) {
             final int index = i;
-            tabs[i] = button(names[i], () -> show(index));
-            bar.addView(tabs[i], weighted());
+            LinearLayout item = ui.column();
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setPadding(0, dp(12), 0, 0);
+            FrameLayout holder = new FrameLayout(this);
+            icons[i] = new ImageView(this);
+            icons[i].setImageResource(ICONS[i]);
+            holder.addView(icons[i], new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER));
+            if (i == SETTINGS) {
+                updateDot = new View(this);
+                updateDot.setBackground(ui.shape(Ui.WARN, 5));
+                updateDot.setVisibility(View.GONE);
+                holder.addView(updateDot, new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.END | Gravity.TOP));
+            }
+            item.addView(holder, new LinearLayout.LayoutParams(dp(32), dp(26)));
+            labels[i] = ui.text(TITLES[i], 11.5f, Ui.SOFT, true);
+            labels[i].setPadding(0, dp(7), 0, 0);
+            // default params would stretch the label across the item and leave it left-aligned
+            item.addView(labels[i], new LinearLayout.LayoutParams(-2, -2));
+            item.setContentDescription(TITLES[i]);
+            ui.tap(item, () -> {
+                if (api != null && tab != index) show(index);
+            });
+            bar.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
         }
-        root.addView(bar);
+        nav.addView(bar, new FrameLayout.LayoutParams(-1, -1));
+        nav.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placePill(false));
+        root.addView(nav, around);
         setContentView(root);
     }
 
-    private LinearLayout.LayoutParams weighted() {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(52), 1);
-        p.setMargins(dp(4), dp(4), dp(4), dp(4));
-        return p;
+    private void placePill(boolean animate) {
+        if (bar.getWidth() == 0) return;
+        float x = bar.getWidth() / (float) TITLES.length * (tab + .5f) - dp(27);
+        pill.setTranslationY(dp(8));
+        if (animate) pill.animate().translationX(x).setDuration(360).setInterpolator(Ui.EASE).start();
+        else pill.setTranslationX(x);
     }
 
-    private Button button(String label, Runnable action) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(INK);
-        b.setBackground(round(RAISE));
-        b.setStateListAnimator(null);
-        b.setOnClickListener(v -> action.run());
-        return b;
+    void badge(boolean on) {
+        updateDot.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
-    private void primary(Button b) {
-        b.setBackground(round(ACCENT));
-        b.setTextColor(ON_ACCENT);
-    }
-
-    private void row(Button... buttons) {
-        LinearLayout line = new LinearLayout(this);
-        for (Button b : buttons) line.addView(b, weighted());
-        content.addView(line);
-    }
-
-    private TextView text(String value, int size, int color) {
-        TextView t = new TextView(this);
-        t.setText(value);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        t.setPadding(dp(4), dp(8), dp(4), dp(8));
-        content.addView(t);
-        return t;
-    }
-
-    private void heading(String value) {
-        text(value, 20, INK);
-    }
-
-    private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-    }
-
-    private void show(int index) {
+    void show(int index) {
+        boolean moved = index != tab;
         tab = index;
         generation++;
         content.removeAllViews();
-        if (api == null) {
-            pairing();
-        } else if (index == 0) {
-            files();
-        } else if (index == 1) {
-            control();
-        } else if (index == 2) {
-            printing();
-        } else {
-            status();
+        footer.removeAllViews();
+        scroll.scrollTo(0, 0);
+        boolean paired = api != null;
+        title.setText(paired ? TITLES[tab] : "DigiPi");
+        subtitle.setText(paired ? "Over Tailscale" : "Your Pi, from anywhere");
+        for (int i = 0; i < TITLES.length; i++) {
+            icons[i].setColorFilter(i == tab ? Ui.ON_ACCENT : Ui.SOFT);
+            labels[i].setTextColor(i == tab ? Ui.INK : Ui.SOFT);
+            labels[i].setSelected(i == tab);
         }
-        for (int i = 0; i < tabs.length; i++) {
-            tabs[i].setVisibility(api == null ? View.INVISIBLE : View.VISIBLE);
-            tabs[i].setBackground(round(i == tab ? ACCENT : SURFACE));
-            tabs[i].setTextColor(i == tab ? ON_ACCENT : SOFT);
-        }
+        if (moved) icons[tab].animate().scaleX(1.18f).scaleY(1.18f).setDuration(130).setInterpolator(Ui.EASE)
+                .withEndAction(() -> icons[tab].animate().scaleX(1f).scaleY(1f).setDuration(200).start()).start();
+        ((View) bar.getParent()).setVisibility(paired ? View.VISIBLE : View.GONE);
+        placePill(moved);
+        if (!paired) pairing();
+        else if (tab == HOME) home.show();
+        else if (tab == FILES) files.show();
+        else if (tab == REMOTE) remote.show();
+        else if (tab == PRINT) print.show();
+        else settings.show();
+        for (int i = 0; i < content.getChildCount(); i++) Ui.arrive(content.getChildAt(i), i);
     }
 
-    // ---- background work ----
-    private interface Job<T> {
+    void subtitle(String value) {
+        subtitle.setText(value);
+    }
+
+    <T extends View> T add(T v) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(0, dp(5), 0, dp(5));
+        content.addView(v, p);
+        return v;
+    }
+
+    void note(String value) {
+        TextView t = ui.text(value, 14.5f, Ui.SOFT, false);
+        t.setPadding(dp(6), dp(8), dp(6), dp(8));
+        add(t);
+    }
+
+    // ---------------- background work ----------------
+
+    interface Job<T> {
         T run() throws Exception;
     }
 
-    private interface Then<T> {
+    interface Then<T> {
         void run(T result) throws Exception;
     }
 
-    private <T> void work(Job<T> job, Then<T> then) {
+    static String reason(Exception e) {
+        return e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException
+                ? "Cannot reach the Pi. Is Tailscale switched on?" : String.valueOf(e.getMessage());
+    }
+
+    void background(Runnable job) {
+        worker.execute(job);
+    }
+
+    <T> void work(Job<T> job, Then<T> then, java.util.function.Consumer<String> failed) {
         final int mine = generation;
         worker.execute(() -> {
             try {
@@ -229,151 +314,132 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception e) {
-                String why = e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException
-                        ? "Cannot reach the Pi. Is Tailscale switched on?" : e.getMessage();
                 runOnUiThread(() -> {
-                    if (!isDestroyed()) toast(why);
+                    if (!isDestroyed() && mine == generation) failed.accept(reason(e));
                 });
             }
         });
     }
 
-    private void command(String path, String key, Object value) {
-        work(() -> api.post(path, new JSONObject().put(key, value)), r -> { });
+    /** Ask the Pi for something while the loader runs; offer to try again if it fails. */
+    <T> void load(Job<T> job, Then<T> then) {
+        Loader loader = add(new Loader(this));
+        work(job, result -> {
+            content.removeView(loader);
+            int before = content.getChildCount();
+            then.run(result);
+            for (int i = before; i < content.getChildCount(); i++) Ui.arrive(content.getChildAt(i), i - before);
+        }, why -> {
+            content.removeView(loader);
+            note(why);
+            add(ui.button("Try again", true, () -> show(tab)));
+        });
     }
 
-    // ---- pairing ----
-    private EditText field(String hint, String value, int type) {
+    /** Repeat while this screen is the one on show. */
+    void every(long millis, Runnable action) {
+        final int mine = generation;
+        content.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (mine != generation || isDestroyed()) return;
+                if (visible) action.run();
+                content.postDelayed(this, millis);
+            }
+        }, millis);
+    }
+
+    void command(String path, String key, Object value) {
+        work(() -> api.post(path, new JSONObject().put(key, value)), r -> { }, this::toast);
+    }
+
+    // ---------------- transfers with progress ----------------
+
+    final class Transfer {
+        private final LinearLayout box = ui.card();
+        private final TextView label;
+        private final ProgressBar progress = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
+        private final String what;
+        private int last = -1;
+
+        Transfer(String what) {
+            this.what = what;
+            label = ui.text(what, 14, Ui.INK, true);
+            box.setBackground(ui.shape(Ui.RAISE, 22));
+            box.addView(label);
+            progress.setMax(100);
+            progress.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+            progress.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.LINE));
+            box.addView(progress, new LinearLayout.LayoutParams(-1, dp(16)));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.setMargins(0, dp(4), 0, dp(4));
+            transfers.addView(box, p);
+        }
+
+        /** Safe to call from the worker thread. */
+        void at(long done, long total) {
+            int percent = total > 0 ? (int) (done * 100 / total) : 0;
+            if (percent == last) return;
+            last = percent;
+            runOnUiThread(() -> {
+                progress.setProgress(percent); // animating each step makes the bar trail far behind
+                label.setText(what + "  " + percent + "%");
+            });
+        }
+
+        void finish(String message, Runnable open) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                label.setText(message);
+                label.setTextColor(open == null ? Ui.INK : Ui.ACCENT);
+                progress.setVisibility(View.GONE);
+                if (open != null) ui.tap(box, open);
+                box.postDelayed(() -> transfers.removeView(box), open == null ? 3500 : 7000);
+            });
+        }
+    }
+
+    // ---------------- pairing ----------------
+
+    EditText field(String hint, String value, int type) {
         EditText e = new EditText(this);
         e.setHint(hint);
         e.setText(value);
         e.setInputType(type);
-        e.setTextColor(INK);
-        e.setHintTextColor(SOFT);
-        content.addView(e);
+        e.setTextSize(17);
+        e.setTextColor(Ui.INK);
+        e.setHintTextColor(0xFF7C8794);
+        e.setPadding(dp(18), dp(15), dp(18), dp(15));
+        e.setBackground(ui.shape(Ui.RAISE, 18));
         return e;
     }
 
     private void pairing() {
-        heading("Connect to your Pi");
-        text("1. Switch Tailscale on in this phone.\n2. On the Pi run:  python3 DigiPiClock/remote.py pair\n3. Type what it shows.", 15, SOFT);
-        EditText address = field("Address, 100.x.y.z", prefs.getString("address", ""), InputType.TYPE_CLASS_TEXT);
+        LinearLayout box = ui.card();
+        box.addView(ui.text("Connect to your Pi", 20, Ui.INK, true));
+        ui.gap(box, ui.text("1. Switch Tailscale on in this phone.\n2. On the Pi run  python3 DigiPiClock/remote.py pair\n3. Type what it shows.", 14, Ui.SOFT, false), 10);
+        EditText address = field("Address, 100.x.y.z", prefs.getString("address", ""), InputType.TYPE_CLASS_PHONE);
         EditText code = field("8-digit code", "", InputType.TYPE_CLASS_NUMBER);
-        Button go = button("Pair this phone", () -> {
+        ui.gap(box, address, 16);
+        ui.gap(box, code, 10);
+        ui.gap(box, ui.button("Pair this phone", true, () -> {
             String where = address.getText().toString().trim(), typed = code.getText().toString().trim();
-            work(() -> new Api(where, null).send("POST", "/pair", bytes(new JSONObject().put("code", typed)),
-                    new JSONObject().put("code", typed).toString().length()), reply -> {
+            toast("Pairing…");
+            work(() -> new Api(where, null).post("/pair", new JSONObject().put("code", typed)), reply -> {
                 prefs.edit().putString("address", where).putString("token", reply.getString("token")).apply();
                 connect();
-                show(0);
-            });
-        });
-        primary(go);
-        row(go);
+                show(HOME);
+            }, this::toast);
+        }), 16);
+        add(box);
     }
 
-    private static InputStream bytes(JSONObject json) {
-        return new java.io.ByteArrayInputStream(json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    }
+    // ---------------- picking files ----------------
 
-    // ---- files ----
-    private static String size(long b) {
-        if (b >= 1_000_000_000L) return String.format(Locale.US, "%.1f GB", b / 1e9);
-        if (b >= 1_000_000L) return String.format(Locale.US, "%.1f MB", b / 1e6);
-        return Math.max(1, b / 1000) + " KB";
-    }
-
-    private void files() {
-        final String here = folder;
-        heading(here.isEmpty() ? "Drives" : here);
-        if (!here.isEmpty()) {
-            row(button("Up", this::up), button("Upload", () -> pick(PICK_UPLOAD, "*/*")), button("New folder", this::newFolder));
-        }
-        TextView loading = text("Loading…", 15, SOFT);
-        work(() -> api.get("/api/files?path=" + Api.encode(here)), reply -> {
-            content.removeView(loading);
-            JSONArray entries = reply.getJSONArray("entries");
-            if (entries.length() == 0) text(here.isEmpty() ? "No drive is mounted." : "This folder is empty.", 15, SOFT);
-            for (int i = 0; i < entries.length(); i++) {
-                JSONObject e = entries.getJSONObject(i);
-                String name = e.getString("name");
-                boolean dir = e.getBoolean("dir");
-                String path = here.isEmpty() ? name : here + "/" + name;
-                Button b = button((dir ? "📁  " : "📄  ") + name + (dir ? "" : "   ·   " + size(e.getLong("size"))), () -> {
-                    if (dir) {
-                        folder = path;
-                        show(0);
-                    } else {
-                        confirm("Download " + name + " to this phone?", () -> download(path, name));
-                    }
-                });
-                b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-                b.setPadding(dp(14), dp(10), dp(14), dp(10));
-                b.setBackground(round(SURFACE));
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
-                p.setMargins(0, dp(3), 0, dp(3));
-                content.addView(b, p);
-            }
-        });
-    }
-
-    private void up() {
-        int cut = folder.lastIndexOf('/');
-        folder = cut < 0 ? "" : folder.substring(0, cut);
-        show(0);
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
-        if (api != null && tab == 0 && !folder.isEmpty()) up();
-        else super.onBackPressed();
-    }
-
-    private void newFolder() {
-        EditText name = new EditText(this);
-        new AlertDialog.Builder(this).setTitle("New folder").setView(name)
-                .setPositiveButton("Create", (d, w) -> {
-                    String typed = name.getText().toString().trim();
-                    if (typed.isEmpty() || typed.contains("/")) return;
-                    work(() -> api.post("/api/mkdir", new JSONObject().put("path", folder + "/" + typed)), r -> show(0));
-                }).setNegativeButton("Cancel", null).show();
-    }
-
-    private void download(String path, String name) {
-        toast("Downloading " + name);
-        final Api from = api;
-        worker.execute(() -> {
-            Uri target = null;
-            String message;
-            try {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DigiPi");
-                values.put(MediaStore.Downloads.IS_PENDING, 1);
-                target = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                try (OutputStream out = getContentResolver().openOutputStream(target)) {
-                    from.download(path, out);
-                }
-                values.clear();
-                values.put(MediaStore.Downloads.IS_PENDING, 0);
-                getContentResolver().update(target, values, null, null);
-                message = "Saved to Downloads/DigiPi";
-            } catch (Exception e) {
-                if (target != null) getContentResolver().delete(target, null, null);
-                message = "Download failed: " + e.getMessage();
-            }
-            String say = message;
-            runOnUiThread(() -> {
-                if (!isDestroyed()) toast(say);
-            });
-        });
-    }
-
-    private void pick(int request, String type) {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type);
+    void pick(int request) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         if (request == PICK_PRINT) {
-            intent.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/jpeg", "image/png", "text/plain"});
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/jpeg", "image/png", "text/plain"});
         }
         startActivityForResult(intent, request);
     }
@@ -381,18 +447,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        if (request == PICK_PRINT) {
-            toPrint = uri;
-            show(2);
-        } else if (request == PICK_UPLOAD) {
-            String name = nameOf(uri), into = folder;
-            toast("Uploading " + name);
-            transfer("PUT", "/api/file?path=" + Api.encode(into + "/" + name), uri, "Uploaded " + name, () -> show(0));
-        }
+        if (request == PICK_PRINT) print.choose(data.getData());
+        else if (request == PICK_UPLOAD) files.upload(data.getData());
     }
 
-    private String nameOf(Uri uri) {
+    String nameOf(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0).replace('/', '_');
         } catch (Exception ignored) {
@@ -401,146 +460,11 @@ public class MainActivity extends Activity {
         return "file";
     }
 
-    private void transfer(String method, String path, Uri uri, String done, Runnable after) {
-        final Api to = api;
-        worker.execute(() -> {
-            String message;
-            try (AssetFileDescriptor file = getContentResolver().openAssetFileDescriptor(uri, "r");
-                 InputStream in = file.createInputStream()) {
-                long length = file.getLength();
-                if (length < 0) throw new java.io.IOException("This app does not say how large the file is. Save it to the phone first.");
-                to.send(method, path, in, length);
-                message = done;
-            } catch (Exception e) {
-                message = e.getMessage();
-            }
-            String say = message;
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                toast(say);
-                if (say.equals(done) && after != null) after.run();
-            });
-        });
-    }
-
-    private void confirm(String question, Runnable yes) {
-        new AlertDialog.Builder(this).setMessage(question)
-                .setPositiveButton("Yes", (d, w) -> yes.run()).setNegativeButton("No", null).show();
-    }
-
-    // ---- control ----
-    private void slider(String label, int value, java.util.function.IntConsumer set) {
-        TextView t = text(label + "  " + value + "%", 15, SOFT);
-        SeekBar bar = new SeekBar(this);
-        bar.setMax(100);
-        bar.setProgress(value);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int v, boolean user) {
-                t.setText(label + "  " + v + "%");
-            }
-
-            public void onStartTrackingTouch(SeekBar s) { }
-
-            public void onStopTrackingTouch(SeekBar s) {
-                set.accept(s.getProgress());
-            }
-        });
-        content.addView(bar, new LinearLayout.LayoutParams(-1, dp(44)));
-    }
-
-    private Button key(String label, String path, String name, Object value) {
-        return button(label, () -> command(path, name, value));
-    }
-
-    private void control() {
-        heading("Fan");
-        row(key("On", "/api/fan", "power", true), key("Off", "/api/fan", "power", false), key("Sleep", "/api/fan", "sleep", true));
-        row(key("1", "/api/fan", "speed", 1), key("2", "/api/fan", "speed", 2), key("3", "/api/fan", "speed", 3),
-                key("4", "/api/fan", "speed", 4), key("5", "/api/fan", "speed", 5), key("6", "/api/fan", "speed", 6));
-        heading("TV");
-        row(key("Power", "/api/tv", "key", "POWER"), key("Home", "/api/tv", "key", "HOME"), key("Back", "/api/tv", "key", "BACK"));
-        row(key("Vol −", "/api/tv", "key", "VOLUME_DOWN"), key("Mute", "/api/tv", "key", "VOLUME_MUTE"), key("Vol +", "/api/tv", "key", "VOLUME_UP"));
-        row(key("◀", "/api/tv", "key", "DPAD_LEFT"), key("▲", "/api/tv", "key", "DPAD_UP"), key("OK", "/api/tv", "key", "DPAD_CENTER"),
-                key("▼", "/api/tv", "key", "DPAD_DOWN"), key("▶", "/api/tv", "key", "DPAD_RIGHT"));
-        heading("Monitor");
-        TextView waiting = text("Asking the monitor…", 15, SOFT);
-        work(() -> api.get("/api/desk"), d -> {
-            if (!d.optBoolean("configured") || !d.optBoolean("online")) {
-                waiting.setText(d.optBoolean("configured") ? "The monitor's computer is off." : "Not set up.");
-                return;
-            }
-            int at = content.indexOfChild(waiting);
-            content.removeView(waiting);
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            content.addView(box, at);
-            LinearLayout outer = content;
-            content = box; // the helpers add to "content"
-            JSONArray inputs = d.getJSONArray("inputs");
-            Button[] choices = new Button[inputs.length()];
-            for (int i = 0; i < choices.length; i++) choices[i] = key(inputs.getString(i), "/api/desk", "input", inputs.getString(i));
-            row(choices);
-            if (!d.isNull("brightness")) slider("Brightness", d.getInt("brightness"), v -> command("/api/desk", "brightness", v));
-            if (!d.isNull("volume")) slider("Volume", d.getInt("volume"), v -> command("/api/desk", "volume", v));
-            content = outer;
-        });
-        heading("Pi");
-        Button restart = button("Restart the Pi", () -> confirm("Restart the Pi? File shares stop for about a minute.",
-                () -> command("/api/restart", "confirm", true)));
-        row(restart);
-    }
-
-    // ---- print ----
-    private void printing() {
-        heading("Print");
-        text(toPrint == null ? "Choose a PDF or a picture, or share one to DigiPi from another app." : "Ready: " + nameOf(toPrint), 16, SOFT);
-        row(button(toPrint == null ? "Choose a file" : "Choose another", () -> pick(PICK_PRINT, "*/*")));
-        TextView count = text("Copies: " + copies, 16, INK);
-        row(button("−", () -> count.setText("Copies: " + (copies = Math.max(1, copies - 1)))),
-                button("+", () -> count.setText("Copies: " + (copies = Math.min(10, copies + 1)))));
-        CheckBox mono = new CheckBox(this);
-        mono.setText("Black and white");
-        mono.setTextColor(INK);
-        mono.setChecked(gray);
-        mono.setOnCheckedChangeListener((v, on) -> gray = on);
-        content.addView(mono);
-        if (toPrint != null) {
-            Button go = button("Print", () -> confirm("Print " + copies + (copies == 1 ? " copy?" : " copies?"), () -> {
-                String path = "/api/print?name=" + Api.encode(nameOf(toPrint)) + "&copies=" + copies + (gray ? "&gray=1" : "");
-                toast("Sending to the printer");
-                transfer("POST", path, toPrint, "Sent to the printer", null);
-            }));
-            primary(go);
-            row(go);
-        }
-    }
-
-    // ---- status ----
-    private void status() {
-        heading("Status");
-        TextView loading = text("Loading…", 15, SOFT);
-        work(() -> api.get("/api/status"), s -> {
-            content.removeView(loading);
-            JSONArray drives = s.getJSONArray("drives");
-            for (int i = 0; i < drives.length(); i++) {
-                JSONObject d = drives.getJSONObject(i);
-                text(d.getString("name") + "\n" + (d.optBoolean("mounted")
-                        ? size(d.getLong("free")) + " free of " + size(d.getLong("total")) : "Not mounted"), 16, INK);
-            }
-            JSONArray services = s.getJSONArray("services");
-            for (int i = 0; i < services.length(); i++) {
-                JSONObject v = services.getJSONObject(i);
-                text(v.getString("name") + ": " + ("ok".equals(v.getString("level")) ? "running" : v.getString("state")), 16, INK);
-            }
-            text("Temperature: " + (s.isNull("temp") ? "unknown" : s.getDouble("temp") + " °C"), 16, INK);
-            text("Power: " + (s.optInt("throttled") == 0 ? "OK" : "check the power supply"), 16, INK);
-            long up = s.getLong("uptime");
-            text("Up " + up / 86400 + " d " + up / 3600 % 24 + " h", 16, SOFT);
-        });
-        row(button("Refresh", () -> show(3)), button("Forget this Pi", () -> confirm("Sign this phone out?", () -> {
-            prefs.edit().remove("token").apply();
-            connect();
-            show(0);
-        })));
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (api != null && tab == FILES && files.up()) return;
+        if (api != null && tab != HOME) show(HOME);
+        else super.onBackPressed();
     }
 }

@@ -1,0 +1,134 @@
+package dev.digipiclock.app;
+
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+
+/** One device at a time: the fan, the TV or the monitor. */
+final class RemoteScreen {
+    private final MainActivity app;
+    private int device = 0;
+    private LinearLayout panel;
+    private int shown = 0; // answers for a device no longer shown are ignored
+
+    RemoteScreen(MainActivity app) {
+        this.app = app;
+    }
+
+    void show() {
+        app.subtitle("Fan, TV and monitor");
+        app.add(app.ui.segments(new String[]{"Fan", "TV", "Monitor"}, device, i -> {
+            device = i;
+            fill();
+        }));
+        panel = app.add(app.ui.column());
+        fill();
+    }
+
+    private void fill() {
+        panel.removeAllViews();
+        shown++;
+        if (device == 0) fan();
+        else if (device == 1) tv();
+        else monitor();
+        for (int i = 0; i < panel.getChildCount(); i++) Ui.arrive(panel.getChildAt(i), i);
+    }
+
+    private TextView key(String label, String path, String name, Object value) {
+        return app.ui.button(label, false, () -> app.command(path, name, value));
+    }
+
+    private void fan() {
+        Ui ui = app.ui;
+        LinearLayout box = ui.card();
+        TextView state = ui.text("Fan", 22, Ui.INK, true);
+        box.addView(state);
+        FanBars bars = new FanBars(app, speed -> {
+            state.setText("Speed " + speed);
+            app.command("/api/fan", "speed", speed);
+        });
+        ui.gap(box, bars, 18);
+        ui.gap(box, ui.row(key("On", "/api/fan", "power", true), key("Off", "/api/fan", "power", false), key("Sleep", "/api/fan", "sleep", true)), 16);
+        ui.gap(panel, box, 6);
+        int mine = shown;
+        app.work(() -> app.api.get("/api/fan"), f -> {
+            if (mine != shown || f.isNull("power")) return;
+            boolean on = f.getBoolean("power");
+            bars.setSpeed(on ? f.optInt("speed") : 0);
+            state.setText(on ? "Speed " + f.optInt("speed") : "Off");
+        }, why -> state.setText("Not reachable"));
+    }
+
+    private void tv() {
+        Ui ui = app.ui;
+        ui.gap(panel, ui.row(key("Power", "/api/tv", "key", "POWER"), key("Home", "/api/tv", "key", "HOME"), key("Back", "/api/tv", "key", "BACK")), 6);
+
+        // a round direction pad: four arrows around OK
+        FrameLayout pad = new FrameLayout(app);
+        GradientDrawable disc = ui.shape(Ui.SURFACE, 0);
+        disc.setShape(GradientDrawable.OVAL);
+        pad.setBackground(disc);
+        arrow(pad, "▲", "Up", "DPAD_UP", Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        arrow(pad, "▼", "Down", "DPAD_DOWN", Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        arrow(pad, "◀", "Left", "DPAD_LEFT", Gravity.START | Gravity.CENTER_VERTICAL);
+        arrow(pad, "▶", "Right", "DPAD_RIGHT", Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView ok = ui.button("OK", true, () -> app.command("/api/tv", "key", "DPAD_CENTER"));
+        ok.setTextSize(18);
+        ok.setBackground(ui.pressable(Ui.ACCENT, 48));
+        pad.addView(ok, new FrameLayout.LayoutParams(ui.dp(96), ui.dp(96), Gravity.CENTER));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ui.dp(256), ui.dp(256));
+        p.gravity = Gravity.CENTER_HORIZONTAL;
+        p.topMargin = p.bottomMargin = ui.dp(20);
+        panel.addView(pad, p);
+
+        ui.gap(panel, ui.row(key("Vol −", "/api/tv", "key", "VOLUME_DOWN"), key("Mute", "/api/tv", "key", "VOLUME_MUTE"), key("Vol +", "/api/tv", "key", "VOLUME_UP")), 0);
+        ui.gap(panel, ui.label("Apps"), 4);
+        ui.gap(panel, ui.row(key("YouTube", "/api/tv", "app", "youtube"), key("Netflix", "/api/tv", "app", "netflix"), key("Prime", "/api/tv", "app", "prime")), 4);
+    }
+
+    private void arrow(FrameLayout pad, String sign, String name, String code, int where) {
+        TextView t = app.ui.text(sign, 20, Ui.INK, true);
+        t.setGravity(Gravity.CENTER);
+        t.setContentDescription(name);
+        t.setBackground(app.ui.pressable(0, 36));
+        app.ui.tap(t, () -> app.command("/api/tv", "key", code));
+        pad.addView(t, new FrameLayout.LayoutParams(app.dp(72), app.dp(72), where));
+    }
+
+    private void monitor() {
+        Ui ui = app.ui;
+        LinearLayout box = ui.card();
+        Loader waiting = new Loader(app);
+        box.addView(waiting);
+        ui.gap(panel, box, 6);
+        int mine = shown;
+        app.work(() -> app.api.get("/api/desk"), d -> {
+            if (mine != shown) return;
+            box.removeView(waiting);
+            if (!d.optBoolean("configured") || !d.optBoolean("online")) {
+                box.addView(ui.text(d.optBoolean("configured") ? "The computer wired to the monitor is off." : "The monitor is not set up.", 15, Ui.SOFT, false));
+                return;
+            }
+            JSONArray inputs = d.getJSONArray("inputs");
+            String[] names = new String[inputs.length()];
+            int current = -1;
+            for (int i = 0; i < names.length; i++) {
+                names[i] = inputs.getString(i);
+                if (names[i].equals(d.optString("current"))) current = i;
+            }
+            box.addView(ui.text("Show", 16, Ui.INK, true));
+            View choose = ui.segments(names, current, i -> app.command("/api/desk", "input", names[i]));
+            ui.gap(box, choose, 12);
+            if (!d.isNull("brightness")) ui.gap(box, ui.fill("Brightness", d.getInt("brightness"), v -> app.command("/api/desk", "brightness", v)), 18);
+            if (!d.isNull("volume")) ui.gap(box, ui.fill("Volume", d.getInt("volume"), v -> app.command("/api/desk", "volume", v)), 12);
+        }, why -> {
+            box.removeView(waiting);
+            box.addView(ui.text(why, 15, Ui.SOFT, false));
+        });
+    }
+}

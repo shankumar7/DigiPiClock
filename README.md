@@ -217,8 +217,16 @@ Anyone on your local network or tailnet can print.
 
 ## Android app (optional)
 
-A small native app for your phone: browse, download and upload NAS files, print, and control the fan,
-TV and monitor from anywhere. It reaches the Pi **only over Tailscale**; install Tailscale on both.
+A small native app for your phone, from anywhere:
+
+- **Home:** time, drive space, Pi health and one-tap shortcuts.
+- **Files:** browse, download and upload on the NAS drives.
+- **Remote:** fan, TV direction pad, monitor input, brightness and volume.
+- **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
+  type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
+- **Updates:** checks this repository's GitHub releases once a day, then downloads and installs on request.
+
+It reaches the Pi **only over Tailscale**; install Tailscale on both.
 Android 11 or later.
 
 **1. On the Pi**, if you installed the NAS firewall, let the app in through Tailscale:
@@ -227,14 +235,18 @@ Android 11 or later.
 sudo bash ~/DigiPiClock/setup/allow-app.sh
 ```
 
-**2. Build the app** on a computer with JDK 17 and the Android SDK (`platforms;android-35`,
-build-tools 35). No Gradle or libraries are needed:
+**2. Install** `DigiPi.apk` from the [latest release](https://github.com/shankumar7/DigiPiClock/releases/latest).
+Android asks you to allow installing from your browser the first time.
+
+**3. Or build it yourself** on a computer with JDK 17 and the Android SDK (`platforms;android-35`,
+build-tools 35). No Gradle or libraries are needed; the result is `android/build/DigiPi.apk`:
 
 ```bash
 sh android/build.sh
 ```
 
-**3. Install** `android/build/DigiPi.apk` on the phone (copy it over and open it, or `adb install`).
+Your own build is signed with your own key, so it cannot update over a release build (or the other way
+round). If you fork, change the release address in `Updater.java`.
 
 **4. Pair.** On the Pi, then type the address and code into the app:
 
@@ -244,7 +256,8 @@ python3 ~/DigiPiClock/remote.py pair
 
 The code works once, for 3 minutes. `python3 remote.py forget` signs every phone out. Uploads never
 overwrite a file, there is no delete from the app, and the Pi can be restarted but not shut down.
-Printing needs the printing setup above.
+Printing needs the printing setup above. After updating the code on the Pi, restart the service with
+`systemctl --user restart digipi-monitor`.
 
 ## Google Tasks and Calendar (optional)
 
@@ -388,7 +401,7 @@ if the phone is on a guest or isolated network.
 | `home.py`, `tv.py`, `presence.py` | Fan, TV and phone |
 | `desk_monitor.py` | Desk monitor input and brightness |
 | `kiosk.sh` | Opens Chromium full screen |
-| `remote.py`, `android/` | The phone app and the service it talks to |
+| `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
 | `setup/` | Install scripts and `nas.conf.example` |
 
 Your own settings stay on your Pi and **do not belong in a Git repository**:
@@ -411,6 +424,7 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 - The fan protocol is not authenticated: anyone on your Wi-Fi can control the fan.
 - The Google Tasks permission technically allows editing tasks; the app only changes whether one is
   completed. Calendar access is read-only. Revoke at <https://myaccount.google.com/permissions>.
+- The app contacts GitHub to look for updates. Android installs one only if it is signed with the same key.
 - The kiosk browser runs without D-Bus, so it cannot pop up "Unlock keyring".
 - Wallpapers are loaded from `picsum.photos`.
 

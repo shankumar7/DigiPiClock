@@ -10,6 +10,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 
 /** Talks to remote.py on the Pi. Call from a background thread only. */
@@ -88,33 +89,37 @@ final class Api {
         return check(answer(c));
     }
 
-    JSONObject send(String method, String path, InputStream source, long length) throws IOException {
+    JSONObject send(String method, String path, InputStream source, long length, LongConsumer progress) throws IOException {
         HttpURLConnection c = open(method, path);
         c.setDoOutput(true);
         c.setFixedLengthStreamingMode(length);
         try (OutputStream out = c.getOutputStream()) {
-            copy(source, out);
+            copy(source, out, progress);
         }
         return check(answer(c));
     }
 
-    void download(String path, OutputStream out) throws IOException {
+    void download(String path, OutputStream out, LongConsumer progress) throws IOException {
         HttpURLConnection c = open("GET", "/api/file?path=" + encode(path));
         try {
             if (c.getResponseCode() != 200) throw new IOException("Could not download (" + c.getResponseCode() + ")");
             long expected = c.getContentLengthLong();
             try (InputStream in = c.getInputStream()) {
-                if (copy(in, out) != expected) throw new IOException("The download was cut off");
+                if (copy(in, out, progress) != expected) throw new IOException("The download was cut off");
             }
         } finally {
             c.disconnect();
         }
     }
 
-    private static long copy(InputStream in, OutputStream out) throws IOException {
+    private static long copy(InputStream in, OutputStream out, LongConsumer progress) throws IOException {
         byte[] block = new byte[65536];
         long total = 0;
-        for (int n; (n = in.read(block)) > 0; total += n) out.write(block, 0, n);
+        for (int n; (n = in.read(block)) > 0; ) {
+            out.write(block, 0, n);
+            total += n;
+            if (progress != null) progress.accept(total);
+        }
         return total;
     }
 

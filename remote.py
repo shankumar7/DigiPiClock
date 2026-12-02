@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import desk_monitor
 import display
 import home
+import printing
 import tv
 
 PORT = 8787
@@ -20,9 +21,6 @@ DIR = os.path.expanduser('~/.config/digipi')
 TOKENS = os.path.join(DIR, 'remote-tokens.json')  # hashes only
 PAIRING = os.path.join(DIR, 'remote-pairing.json')
 NAS_ROOT = '/srv/nas'
-QUEUE = 'DigiPi'
-PRINTABLE = ('.pdf', '.jpg', '.jpeg', '.png', '.txt')
-PRINT_LIMIT = 50 * 1024 * 1024
 CODE_SECONDS, CODE_TRIES = 180, 5
 
 _status = lambda: {}
@@ -139,27 +137,6 @@ def copy(source, out, length):
         length -= len(block)
 
 
-def print_file(name, source, length, copies, gray, run=subprocess.run):
-    """None on success, else a message."""
-    extension = os.path.splitext(name)[1].lower()
-    if extension not in PRINTABLE:
-        return 'Only PDF, JPG, PNG and text files can be printed.'
-    if not 0 < length <= PRINT_LIMIT:
-        return 'The file is empty or larger than 50 MB.'
-    with tempfile.NamedTemporaryFile(suffix=extension) as f:
-        copy(source, f, length)
-        f.flush()
-        command = ['lp', '-d', QUEUE, '-n', str(min(10, max(1, copies))), '-o', 'fit-to-page',
-                   '-t', os.path.basename(name)[:80]]
-        if gray:
-            command += ['-o', 'print-color-mode=monochrome']
-        try:
-            done = run(command + ['--', f.name], capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.SubprocessError):
-            return 'Printing is not set up on the Pi.'
-    return None if done.returncode == 0 else 'The Pi could not queue the job. Check the printer.'
-
-
 class Handler(BaseHTTPRequestHandler):
     timeout = 60
 
@@ -219,6 +196,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(_status())
         if path in ('/api/fan', '/api/tv', '/api/desk'):
             return self.reply({'/api/fan': home, '/api/tv': tv, '/api/desk': desk_monitor}[path].status())
+        if path == '/api/printer':
+            return self.reply(printing.status())
         if path == '/api/files':
             return self.reply({'entries': listing(query.get('path', ''))})
         if path == '/api/file':
@@ -241,11 +220,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({'error': 'Wrong or expired code.'}, 403)
             return self.reply({'token': token})
         if path == '/api/print':
-            error = print_file(query['name'], self.rfile, self.length(), int(query.get('copies', 1)), query.get('gray') == '1')
-            return self.reply({'error': error})
+            return self.reply(printing.submit(query, self.rfile, self.length(), copy))
         data = self.json_body()
         if path in ('/api/fan', '/api/tv', '/api/desk'):
             return self.reply({'error': {'/api/fan': home, '/api/tv': tv, '/api/desk': desk_monitor}[path].send(data)})
+        if path == '/api/print/cancel':
+            return self.reply({'error': printing.cancel(data['job'])})
         if path == '/api/screen':
             return self.reply(display.change({'day': data['day']}))
         if path == '/api/restart':
@@ -334,10 +314,6 @@ def selftest():
             except OSError:
                 pass
             assert sorted(os.listdir(share)) == ['escape', 'f.txt']
-            sent = []
-            ok = lambda cmd, **kw: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0)
-            assert print_file('a.pdf', io.BytesIO(b'x'), 1, 99, True, ok) is None and sent[0][:5] == ['lp', '-d', QUEUE, '-n', '10']
-            assert print_file('a.exe', io.BytesIO(b'x'), 1, 1, False, ok) and len(sent) == 1
             server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             base = f'http://127.0.0.1:{server.server_port}'
