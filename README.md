@@ -20,6 +20,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 |---|---|
 | **Clock** | Large 12-hour time and date over a photo wallpaper that changes every minute |
 | **Tasks** | Open Google Tasks (tick off, with undo) and the next 7 days of your primary Google Calendar |
+| **Home** | Atomberg fan: power, speed 1 to 6 and sleep mode, over your own network |
 | **Timer** | Countdown, stopwatch and Pomodoro, with a flashing alert and a beep if a speaker is connected |
 | **Storage** | Free and used space, filesystem and mount state of both USB drives |
 | **System** | CPU temperature and usage, power and throttling state, memory, network, uptime, services |
@@ -61,6 +62,7 @@ index.html (Chromium kiosk) <-> monitor.py on 127.0.0.1:8080 <-> Pi status, back
 | `monitor.py` | Serves the page, status and actions (Python standard library only) |
 | `google_agenda.py` | Google sign-in, Tasks and Calendar |
 | `display.py` | Backlight brightness and night schedule |
+| `home.py` | Local control of an Atomberg fan |
 | `kiosk.sh` | Opens Chromium full screen; `lwrespawn` restarts it if it exits |
 | `setup/` | Install and repair scripts |
 | `docs/AUDIT_AND_PLAN.md` | Hardware audit, plan, changes and test results from the original build |
@@ -147,6 +149,26 @@ scp -p ~/.config/digipi/google.json pi@raspberrypi.local:.config/digipi/
 
 Google will warn that the app is unverified; this is expected for your own app. Data refreshes every
 5 minutes.
+
+## Atomberg fan (optional)
+
+Control stays on your network; no Atomberg developer key is needed. Create
+`~/.config/digipi/devices.json` on the Pi with your fan's address and ID. The ID is the first part
+of what the fan broadcasts on UDP port 5625.
+
+```json
+{"fan": {"ip": "192.168.1.50", "id": "aabbccddeeff"}}
+```
+
+To show the fan's current state, allow its broadcasts through the firewall (edit the network range
+in the script first):
+
+```bash
+sudo bash setup/allow-fan-status.sh
+```
+
+Commands use UDP, so the fan does not confirm receipt. Giving the fan a fixed address in your router
+helps.
 
 ## Privacy and security
 

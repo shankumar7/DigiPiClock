@@ -4,3 +4,4 @@ __pycache__/
 # Google sign-in files must never be committed
 client_secret*.json
 google.json
+devices.json

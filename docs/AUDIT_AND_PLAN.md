@@ -94,3 +94,4 @@ Finder reported no permission on re-entering USB1 folders. Fixed by removing vfs
 (`setup/fix-finder-permissions.sh`); confirmed working by the owner. Empty `lost+found` removed from USB2.
 - Timer, stopwatch, Pomodoro, brightness and night mode added.
 - Power menu added (shut down and restart via logind; single-drive eject not included).
+- Home tab added for the Atomberg fan (local UDP). Power on and speed 2 verified from the Pi.

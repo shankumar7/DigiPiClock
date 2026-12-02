@@ -30,7 +30,7 @@
         #date { font-size: 1.5rem; font-weight: 500; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); }
         nav { display: flex; background: var(--panel); border-radius: 26px; padding: 3px; }
         nav button { font: 500 1rem Inter, sans-serif; min-width: 44px; color: var(--soft); background: none; border: 0; border-radius: 23px;
-            height: 46px; padding: 0 12px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
+            height: 46px; padding: 0 11px; cursor: pointer; transition: background-color .15s, color .15s, transform .1s; }
         nav button.on { background: var(--ink); color: #0a0d11; }
         nav button:hover:not(.on) { color: var(--ink); }
         nav button:active { transform: scale(.95); }
@@ -116,6 +116,15 @@
         #power p { font-size: 1.15rem; color: var(--soft); min-height: 1.5em; }
         #power .btn { background: var(--track); } #power .btn.main { background: var(--ink); }
 
+        /* Home */
+        #fan { margin: auto var(--edge); background: var(--panel); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 22px; }
+        #fan h2 { font-size: 1.75rem; display: flex; justify-content: space-between; align-items: baseline; }
+        #fan h2 span { font-size: 1.15rem; font-weight: 600; color: var(--soft); }
+        #fan .btn { background: var(--track); min-width: 130px; height: 64px; }
+        #speeds .btn { min-width: 0; flex: 1; font-size: 1.6rem; }
+        #fan .btn.main, #fan .btn.on { background: var(--ink); color: #0a0d11; }
+        #fan-note { min-height: 1.4em; text-align: center; color: var(--soft); }
+
         /* Storage */
         #drives { flex: 1; display: grid; grid-template-rows: 1fr 1fr; gap: 14px; padding: 16px var(--edge) 20px; }
         .drive { background: var(--panel); border-radius: 14px; padding: 16px 22px; display: flex; flex-direction: column; justify-content: center; }
@@ -165,6 +174,7 @@
             <nav aria-label="Views">
                 <button data-view="clock" class="on" aria-current="page">Clock</button>
                 <button data-view="tasks">Tasks</button>
+                <button data-view="home">Home</button>
                 <button data-view="timer" id="timer-tab">Timer</button>
                 <button data-view="storage">Storage</button>
                 <button data-view="system">System</button>
@@ -187,6 +197,26 @@
                     <div class="list"><h2>Tasks</h2><ul id="tasks"></ul></div>
                 </div>
                 <div id="synced" role="status"></div>
+            </section>
+
+            <section class="view" id="view-home" aria-label="Home">
+                <div id="fan">
+                    <h2>Fan <span id="fan-state" role="status">Checking</span></h2>
+                    <div class="buttons" id="speeds">
+                        <button class="btn" data-speed="1" aria-label="Fan speed 1">1</button>
+                        <button class="btn" data-speed="2" aria-label="Fan speed 2">2</button>
+                        <button class="btn" data-speed="3" aria-label="Fan speed 3">3</button>
+                        <button class="btn" data-speed="4" aria-label="Fan speed 4">4</button>
+                        <button class="btn" data-speed="5" aria-label="Fan speed 5">5</button>
+                        <button class="btn" data-speed="6" aria-label="Fan speed 6">6</button>
+                    </div>
+                    <div class="buttons">
+                        <button class="btn main" data-fan="on">Turn on</button>
+                        <button class="btn" data-fan="off">Turn off</button>
+                        <button class="btn" data-fan="sleep">Sleep mode</button>
+                    </div>
+                    <p id="fan-note" role="status"></p>
+                </div>
             </section>
 
             <section class="view" id="view-timer" aria-label="Timer">
@@ -277,7 +307,7 @@
             const monthName = months[now.getMonth()];
             const date = now.getDate();
             
-            const newDateStr = `${dayName}, ${date} ${monthName}`;
+            const newDateStr = `${dayName.slice(0, 3)}, ${date} ${monthName.slice(0, 3)}`; // short: six tabs share the row
             if (dateElement.textContent !== newDateStr) {
                 dateElement.textContent = newDateStr;
             }
@@ -324,7 +354,7 @@
         let carouselTimer = setInterval(cycleWallpaper, updateIntervalMs);
 
         // --- Views ---
-        const views = ['clock', 'tasks', 'timer', 'storage', 'system'];
+        const views = ['clock', 'tasks', 'home', 'timer', 'storage', 'system'];
         let view = 'clock';
         let backTimer;
         function showView(name) {
@@ -341,6 +371,7 @@
             });
             armReturn();
             if (name === 'tasks') loadAgenda();
+            else if (name === 'home') loadFan();
             else if (name === 'screen') sendDisplay();
             else if (name === 'storage' || name === 'system') refresh();
         }
@@ -427,6 +458,7 @@
         // The clock shows no status, so poll only while a details view is open.
         setInterval(() => {
             if (view === 'tasks') loadAgenda(); // cheap: the service caches Google's answer for 5 minutes
+            else if (view === 'home') loadFan();
             else if ((view === 'storage' || view === 'system') && Date.now() - polled >= 4500) refresh();
         }, 5000);
 
@@ -695,6 +727,39 @@
         setInterval(() => sendDisplay(), 5000); // follows the night schedule
         document.addEventListener('pointerdown', () => wake());
 
+        // --- Fan ---
+        function drawFan(f) {
+            const known = f.power !== null && f.online !== false;
+            $('fan-state').textContent = !f.configured ? 'Not set up' : f.online === false ? 'Not responding'
+                : f.power === null ? 'State unknown' : f.power ? `On, speed ${f.speed}` : 'Off';
+            document.querySelectorAll('[data-speed]').forEach(b => {
+                const active = known && f.power && +b.dataset.speed === f.speed;
+                b.classList.toggle('on', active);
+                b.setAttribute('aria-pressed', active);
+            });
+        }
+        async function loadFan() {
+            try {
+                const r = await fetch('/api/fan', { signal: AbortSignal.timeout(8000) });
+                if (!r.ok) throw new Error(r.status);
+                drawFan(await r.json());
+            } catch (e) { $('fan-state').textContent = 'Unavailable'; }
+        }
+        $('fan').addEventListener('click', async e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            armReturn();
+            const change = b.dataset.speed ? { speed: +b.dataset.speed }
+                : b.dataset.fan === 'sleep' ? { sleep: true } : { power: b.dataset.fan === 'on' };
+            let error = 'No answer from the Pi.';
+            try {
+                const r = await post('/api/fan', change);
+                if (r.ok) error = (await r.json()).error;
+            } catch (e) { /* the message above stands */ }
+            $('fan-note').textContent = error || 'Sent';
+            setTimeout(loadFan, 1500);
+        });
+
         // --- Power menu (always asks twice) ---
         const POWER = { poweroff: ['Shut down', 'Wait for the green light to stop blinking before unplugging.'],
                         reboot: ['Restart', 'The clock comes back in about a minute.'] };
@@ -756,7 +821,7 @@
         let lastTapTimestamp = 0;
         document.body.addEventListener('click', (e) => {
             // Ignore double-tap fullscreen toggle on tabs and buttons
-            if (e.target.closest('nav, button, #alarm, #power, #view-timer, #view-screen')) return;
+            if (e.target.closest('nav, button, #alarm, #power, #view-timer, #view-screen, #view-home')) return;
 
             const now = Date.now();
             if (now - lastTapTimestamp > 0 && now - lastTapTimestamp < 300) {
