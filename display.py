@@ -2,8 +2,10 @@
 """Screen brightness with a night schedule, applied by monitor.py even if the page is closed."""
 import glob, json, os, sys, threading, time
 
+import presence
+
 SETTINGS_FILE = os.path.expanduser('~/.config/digipi/display.json')
-DEFAULTS = {'day': 100, 'night': 10, 'schedule': False, 'start': 23 * 60, 'end': 7 * 60}
+DEFAULTS = {'day': 100, 'night': 10, 'schedule': False, 'start': 23 * 60, 'end': 7 * 60, 'away_off': False}
 # 0 is the dimmest backlight step, never off; below 10 % the page also darkens its own picture.
 LIMITS = {'day': (1, 100), 'night': (0, 100), 'start': (0, 1439), 'end': (0, 1439)}
 WAKE_SECONDS = 30
@@ -22,7 +24,7 @@ def clean(changes, base):
     """base updated with the valid entries of changes; raises ValueError on anything else."""
     result = dict(base)
     for key, value in changes.items():
-        if key == 'schedule' and type(value) is bool:
+        if key in ('schedule', 'away_off') and type(value) is bool:
             result[key] = value
         elif key in LIMITS and type(value) is int:
             low, high = LIMITS[key]
@@ -43,6 +45,11 @@ def level(s, minute, awake):
     return s['night'] if is_night(s, minute) and not awake else s['day']
 
 
+def is_off(s, phone, awake):
+    """Backlight fully off: the phone has left, unless someone just touched the screen."""
+    return s['away_off'] and phone == 'away' and not awake
+
+
 def settings():
     global _settings
     if _settings is None:
@@ -59,12 +66,15 @@ def apply():
     with _lock:
         s, now = settings(), time.localtime()
         minute = now.tm_hour * 60 + now.tm_min
-        percent = level(s, minute, time.monotonic() < _wake_until)
+        awake, phone = time.monotonic() < _wake_until, presence.state()
+        percent, off = level(s, minute, awake), is_off(s, phone, awake)
         path, ok = device(), False
         if path:
             try:
                 with open(f'{path}/max_brightness') as f:
-                    raw = max(1, round(int(f.read()) * percent / 100))
+                    raw = 0 if off else max(1, round(int(f.read()) * percent / 100))
+                    if off:
+                        f.seek(0)
                 with open(f'{path}/brightness') as f:
                     current = int(f.read())
                 if current != raw:
@@ -73,7 +83,7 @@ def apply():
                 ok = True
             except (OSError, ValueError):
                 pass
-        return dict(s, available=ok, now=percent, isNight=is_night(s, minute))
+        return dict(s, available=ok, now=percent, isNight=is_night(s, minute), phone=phone, off=off and ok)
 
 
 def change(changes):
@@ -115,6 +125,9 @@ def selftest():
             raise AssertionError(bad)
         except ValueError:
             pass
+    away = dict(s, away_off=True)
+    assert is_off(away, 'away', False) and not is_off(away, 'away', True)
+    assert not is_off(away, 'home', False) and not is_off(away, 'unset', False) and not is_off(s, 'away', False)
     print('display selftest ok')
 
 

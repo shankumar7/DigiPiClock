@@ -5,6 +5,7 @@ dir=$(cd "$(dirname "$0")/.." && pwd)
 python3 "$dir/monitor.py" --selftest
 python3 "$dir/google_agenda.py" --selftest
 python3 "$dir/display.py" --selftest
+python3 "$dir/presence.py" --selftest
 python3 "$dir/home.py" --selftest
 python3 "$dir/tv.py" --selftest
 mkdir -p ~/.config/systemd/user ~/.config/labwc

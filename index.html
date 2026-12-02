@@ -155,6 +155,8 @@
         #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
         .setting { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--r); padding: 3px 6px 3px 20px; height: 56px; font-size: 1.08rem; font-weight: 600; }
         .setting .btn { min-height: 48px; min-width: 60px; }
+        #schedule { margin-right: auto; margin-left: var(--edge); }
+        #away { margin-left: var(--edge); }
         .stepper { display: flex; align-items: center; gap: 6px; }
         .stepper output { min-width: 108px; text-align: center; font: 600 1.25rem var(--digits); }
         #screen-note { text-align: center; color: var(--soft); font-size: .85rem; height: 1.2em; }
@@ -208,6 +210,7 @@
         @keyframes flash { 50% { background: #5a4300; } }
         /* Extra darkness below what the backlight can do. Touches pass through it. */
         #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
+        #shade.off { pointer-events: auto; }
 
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -328,7 +331,7 @@
             <section class="view" id="view-screen" aria-label="Screen">
                 <div id="settings">
                     <div class="setting"><span>Day brightness</span><div class="stepper"><button class="btn" data-set="day" data-step="-1" aria-label="Day brightness down">&minus;</button><output id="set-day">--</output><button class="btn" data-set="day" data-step="1" aria-label="Day brightness up">+</button></div></div>
-                    <div class="setting"><span>Night mode</span><button class="btn" id="schedule" aria-pressed="false">Off</button></div>
+                    <div class="setting"><span>Night mode</span><button class="btn" id="schedule" aria-pressed="false">Off</button><span>Off when phone leaves</span><button class="btn" id="away" aria-pressed="false">Off</button></div>
                     <div class="setting"><span>Night brightness</span><div class="stepper"><button class="btn" data-set="night" data-step="-1" aria-label="Night brightness down">&minus;</button><output id="set-night">--</output><button class="btn" data-set="night" data-step="1" aria-label="Night brightness up">+</button></div></div>
                     <div class="setting"><span>Night starts</span><div class="stepper"><button class="btn" data-set="start" data-step="-1" aria-label="Night start time down">&minus;</button><output id="set-start">--</output><button class="btn" data-set="start" data-step="1" aria-label="Night start time up">+</button></div></div>
                     <div class="setting"><span>Night ends</span><div class="stepper"><button class="btn" data-set="end" data-step="-1" aria-label="Night end time down">&minus;</button><output id="set-end">--</output><button class="btn" data-set="end" data-step="1" aria-label="Night end time up">+</button></div></div>
@@ -802,6 +805,9 @@
         const timeOfDay = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m >= 720 ? 'PM' : 'AM'}`;
         function drawShade() {
             if (!screen) return;
+            // While the backlight is off, the first touch only wakes the screen and presses nothing.
+            $('shade').classList.toggle('off', !!screen.off);
+            if (screen.off) { $('shade').style.opacity = 1; return; }
             let dim = screen.available && screen.now < 10 ? (10 - screen.now) / 10 * .65 : 0;
             if (view === 'screen') dim = Math.min(dim, .35); // the settings must stay readable
             if ($('alarm').classList.contains('on')) dim = 0;
@@ -814,7 +820,11 @@
             $('schedule').textContent = screen.schedule ? 'On' : 'Off';
             $('schedule').classList.toggle('on', screen.schedule);
             $('schedule').setAttribute('aria-pressed', screen.schedule);
-            $('screen-note').textContent = !screen.available ? 'This screen does not allow brightness changes.'
+            $('away').textContent = screen.away_off ? 'On' : 'Off';
+            $('away').classList.toggle('on', !!screen.away_off);
+            $('away').setAttribute('aria-pressed', !!screen.away_off);
+            $('screen-note').textContent = screen.away_off && screen.phone === 'unset' ? 'Your phone is not set up yet. See README, Phone presence.'
+                : !screen.available ? 'This screen does not allow brightness changes.'
                 : screen.isNight ? 'Night mode is active. Touching the screen brightens it for 30 seconds.' : '';
         }
         async function sendDisplay(changes) {
@@ -832,6 +842,7 @@
             if (!b || !screen) return;
             armReturn();
             if (b.id === 'schedule') return sendDisplay({ schedule: !screen.schedule });
+            if (b.id === 'away') return sendDisplay({ away_off: !screen.away_off });
             const key = b.dataset.set, up = b.dataset.step === '1';
             const value = key === 'start' || key === 'end'
                 ? (screen[key] + (up ? 30 : 1410)) % 1440
@@ -992,7 +1003,7 @@
         document.addEventListener('pointerdown', e => { start = e; swiped = false; });
         document.addEventListener('pointercancel', () => { start = null; });
         document.addEventListener('pointerup', e => {
-            if (!start || document.querySelector('#alarm.on, #power.on')) return;
+            if (!start || document.querySelector('#alarm.on, #power.on, #shade.off')) return;
             const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
             start = null;
             if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) {
@@ -1009,7 +1020,7 @@
         let lastTapTimestamp = 0;
         document.body.addEventListener('click', (e) => {
             // Ignore double-tap fullscreen toggle on tabs and buttons
-            if (view !== 'clock' || e.target.closest('nav, button, #alarm, #power')) return;
+            if (view !== 'clock' || e.target.closest('nav, button, #alarm, #power, #shade')) return;
 
             const now = Date.now();
             if (now - lastTapTimestamp > 0 && now - lastTapTimestamp < 300) {

@@ -67,6 +67,7 @@ index.html (Chromium kiosk) <-> monitor.py on 127.0.0.1:8080 <-> Pi status, back
 | `monitor.py` | Serves the page, status and actions (Python standard library only) |
 | `google_agenda.py` | Google sign-in, Tasks and Calendar |
 | `display.py` | Backlight brightness and night schedule |
+| `presence.py` | Notices when your phone leaves the network |
 | `home.py` | Local control of an Atomberg fan |
 | `tv.py` | Google TV remote and pairing |
 | `kiosk.sh` | Opens Chromium full screen; `lwrespawn` restarts it if it exits |
@@ -193,6 +194,23 @@ python3 tv.py pair
 The pairing key is stored in `~/.config/digipi/` and lets its holder control the TV, so keep it
 private. **Study** turns the TV off, sets the fan to 2 and starts a focus timer. **Sleep** turns the
 TV off and puts the fan at 1 in sleep mode.
+
+## Phone presence (optional)
+
+Turn the screen's backlight off when your phone leaves home; the Pi, shares and services keep running.
+
+1. On the phone, open the Wi-Fi details for your network. On iPhone set **Private Wi-Fi Address** to
+   **Fixed** (or off). Note the IP address.
+2. On the Pi:
+
+```bash
+python3 presence.py setup 192.168.1.23
+```
+
+3. On the clock, open **Screen** and switch on **Off when phone leaves**.
+
+The screen goes dark after the phone has been missing for 5 minutes and returns within about a minute
+of it coming back. A touch lights it for 30 seconds. Turning off the phone's Wi-Fi counts as leaving.
 
 ## Privacy and security
 

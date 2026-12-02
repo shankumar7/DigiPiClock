@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import display
 import google_agenda
 import home
+import presence
 import tv
 
 PORT = 8080
@@ -231,4 +232,5 @@ if __name__ == '__main__':
         threading.Thread(target=display.run, daemon=True).start()
         threading.Thread(target=home.listen, daemon=True).start()
         threading.Thread(target=tv.run, daemon=True).start()
+        threading.Thread(target=presence.run, daemon=True).start()
         server.serve_forever()
