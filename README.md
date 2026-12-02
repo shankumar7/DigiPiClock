@@ -34,7 +34,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
 | **TV** (optional) | Remote, volume, apps | A Google TV or Android TV |
-| **Monitor** (optional) | Switch input and brightness of a desk monitor | A DDC/CI monitor wired to a Linux computer |
+| **Monitor** (optional) | Switch input, brightness and volume of a desk monitor | A DDC/CI monitor wired to a Linux computer |
 | **Phone presence** (optional) | Screen off when your phone leaves home | A phone on the same network |
 
 **Study** and **Sleep** buttons combine the TV, fan and timer.
@@ -285,7 +285,7 @@ Back on the monitor's computer, with the `setup/monitor-ctl.sh` and `setup/monit
 sh monitor-host.sh "ssh-ed25519 AAAA... digipi-clock" 192.168.0.0/24
 ```
 
-This key can only read the monitor, switch its input and set its brightness. Then connect once from
+This key can only read the monitor, switch its input and set its brightness and volume. Then connect once from
 the clock Pi to check and save the computer's host key
 (`ssh -i ~/.config/digipi/monitor_key <user>@<address> status`), and add the `monitor` entry from
 [devices.example.json](devices.example.json). `night_brightness` is optional and dims the monitor
