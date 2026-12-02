@@ -3,6 +3,7 @@
 import json, os, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import desk_monitor
 import display
 import google_agenda
 import home
@@ -136,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = json.dumps(display.apply()).encode(), 'application/json'
         elif self.path == '/api/fan':
             body, kind = json.dumps(home.status()).encode(), 'application/json'
+        elif self.path == '/api/desk':
+            body, kind = json.dumps(desk_monitor.status()).encode(), 'application/json'
         elif self.path == '/api/tv':
             body, kind = json.dumps(tv.status()).encode(), 'application/json'
         elif self.path == '/api/agenda':
@@ -160,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get('Origin') not in [f'http://{h}' for h in hosts]
                 or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
-        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv'):
+        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv', '/api/desk'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
@@ -178,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = display.change(data)
             elif self.path == '/api/fan':
                 result = {'error': home.send(data)}
+            elif self.path == '/api/desk':
+                result = {'error': desk_monitor.send(data)}
             elif self.path == '/api/tv':
                 result = {'error': tv.send(data)}
             elif self.path == '/api/power':
@@ -241,4 +246,5 @@ if __name__ == '__main__':
         threading.Thread(target=home.listen, daemon=True).start()
         threading.Thread(target=tv.run, daemon=True).start()
         threading.Thread(target=presence.run, daemon=True).start()
+        threading.Thread(target=desk_monitor.run, daemon=True).start()
         server.serve_forever()

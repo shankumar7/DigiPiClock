@@ -34,6 +34,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
 | **TV** (optional) | Remote, volume, apps | A Google TV or Android TV |
+| **Monitor** (optional) | Switch input and brightness of a desk monitor | A DDC/CI monitor wired to a Linux computer |
 | **Phone presence** (optional) | Screen off when your phone leaves home | A phone on the same network |
 
 **Study** and **Sleep** buttons combine the TV, fan and timer.
@@ -254,6 +255,42 @@ python3 ~/DigiPiClock/tv.py pair
 **Study** turns the TV off, sets the fan to 2 and starts a focus timer. **Sleep** turns the TV off
 and puts the fan at 1 in sleep mode. A scene reports an error for a device you have not set up.
 
+### Desk monitor
+
+The clock controls the monitor **through the Linux computer plugged into it** (over HDMI or
+DisplayPort), using DDC/CI. That computer must be switched on.
+
+On that computer:
+
+```bash
+sudo apt install ddcutil && sudo usermod -aG i2c "$USER"
+```
+
+```bash
+ddcutil capabilities
+```
+
+Note the values listed under **Input Source** (`0x11` is usually HDMI-1; USB-C values vary, so check
+what `ddcutil getvcp 60` reports while the monitor shows that input).
+
+On the clock Pi, create its key and copy the line it prints:
+
+```bash
+python3 ~/DigiPiClock/desk_monitor.py setup
+```
+
+Back on the monitor's computer, with the `setup/monitor-ctl.sh` and `setup/monitor-host.sh` files:
+
+```bash
+sh monitor-host.sh "ssh-ed25519 AAAA... digipi-clock" 192.168.0.0/24
+```
+
+This key can only read the monitor, switch its input and set its brightness. Then connect once from
+the clock Pi to check and save the computer's host key
+(`ssh -i ~/.config/digipi/monitor_key <user>@<address> status`), and add the `monitor` entry from
+[devices.example.json](devices.example.json). `night_brightness` is optional and dims the monitor
+during the clock's night mode.
+
 ### Phone presence
 
 The screen's backlight turns off when your phone leaves; the Pi and all services keep running.
@@ -282,6 +319,7 @@ if the phone is on a guest or isolated network.
 | `display.py` | Brightness, night mode, screen off |
 | `google_agenda.py` | Google sign-in, Tasks and Calendar |
 | `home.py`, `tv.py`, `presence.py` | Fan, TV and phone |
+| `desk_monitor.py` | Desk monitor input and brightness |
 | `kiosk.sh` | Opens Chromium full screen |
 | `setup/` | Install scripts and `nas.conf.example` |
 

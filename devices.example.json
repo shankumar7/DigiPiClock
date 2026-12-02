@@ -1,5 +1,6 @@
 {
   "fan": { "ip": "192.168.0.50", "id": "aabbccddeeff" },
   "tv": { "host": "192.168.0.60" },
+  "monitor": { "host": "192.168.0.80", "user": "name", "inputs": { "Laptop": "0x31", "Desktop": "0x11" }, "night_brightness": 20 },
   "phone": [ { "ip": "192.168.0.70", "mac": "aa:bb:cc:dd:ee:ff" } ]
 }

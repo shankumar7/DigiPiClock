@@ -14,6 +14,7 @@ python3 "$dir/display.py" --selftest
 python3 "$dir/presence.py" --selftest
 python3 "$dir/home.py" --selftest
 python3 "$dir/tv.py" --selftest
+python3 "$dir/desk_monitor.py" --selftest
 mkdir -p ~/.config/systemd/user ~/.config/labwc
 cat > ~/.config/systemd/user/digipi-monitor.service <<U
 [Unit]
