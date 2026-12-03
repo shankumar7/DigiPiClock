@@ -239,6 +239,8 @@ A small native app for your phone, from anywhere:
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
 - **Updates:** checks this repository's GitHub releases once a day, then downloads and installs on request.
+- **Update the Pi:** in Settings, install the latest `main` of this repository on the Pi. It runs the new
+  version's self-tests first and changes nothing if one fails.
 
 It reaches the Pi **only over Tailscale**; install Tailscale on both.
 Android 11 or later.
@@ -270,8 +272,14 @@ python3 ~/DigiPiClock/remote.py pair
 
 The code works once, for 3 minutes. `python3 remote.py forget` signs every phone out. Uploads never
 overwrite a file, there is no delete from the app, and the Pi can be restarted but not shut down.
-Printing needs the printing setup above. After updating the code on the Pi, restart the service with
+Printing needs the printing setup above. After updating the code on the Pi by hand, restart the service with
 `systemctl --user restart digipi-monitor`.
+
+**Updating the Pi from the app** needs this version on the Pi once, installed by hand. After that,
+**Settings → Update the Pi** updates the program files and restarts the service. It does not run the
+`setup/` scripts, so a change that needs them is still done on the Pi. A `git clone` is only
+fast-forwarded; for a plain copy, the replaced files are kept in `~/.cache/digipi/previous`. If you fork,
+change `REPO` in `updater.py`.
 
 ## Google Tasks and Calendar (optional)
 
@@ -416,6 +424,7 @@ if the phone is on a guest or isolated network.
 | `desk_monitor.py` | Desk monitor input and brightness |
 | `kiosk.sh` | Opens Chromium full screen |
 | `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
+| `updater.py` | Updates the Pi from this repository when the app asks |
 | `setup/` | Install scripts and `nas.conf.example` |
 
 Your own settings stay on your Pi and **do not belong in a Git repository**:
@@ -439,6 +448,9 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 - The Google Tasks permission technically allows editing tasks; the app only changes whether one is
   completed. Calendar access is read-only. Revoke at <https://myaccount.google.com/permissions>.
 - The app contacts GitHub to look for updates. Android installs one only if it is signed with the same key.
+- **Update the Pi** runs whatever is on this repository's `main` branch on your Pi. A paired phone can only
+  start it, not choose the source, but anyone who can push to that repository controls an updated Pi: protect
+  the GitHub account with two-factor sign-in.
 - The kiosk browser runs without D-Bus, so it cannot pop up "Unlock keyring".
 - Wallpapers are loaded from `picsum.photos`.
 
@@ -452,8 +464,7 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 | Share logs | `journalctl -u smbd` |
 | Power and heat | `vcgencmd get_throttled; vcgencmd measure_temp` |
 
-Self-tests: run each of `monitor.py`, `display.py`, `google_agenda.py`, `home.py`, `tv.py` and
-`presence.py` with `--selftest`.
+Self-tests: run any of the Python files with `--selftest`.
 
 ### Uninstall
 

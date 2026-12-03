@@ -52,10 +52,83 @@ final class SettingsScreen {
 
         LinearLayout pi = ui.card();
         pi.addView(ui.text("Raspberry Pi", 16, Ui.INK, true));
-        ui.gap(pi, ui.text("File shares stop for about a minute while it restarts.", 14, Ui.SOFT, false), 6);
+        software(pi);
+        ui.gap(pi, ui.text("File shares stop for about a minute while it restarts.", 14, Ui.SOFT, false), 18);
         ui.gap(pi, ui.button("Restart the Pi", false, () -> ui.sheet("Restart the Pi?", null, "Restart",
                 () -> app.command("/api/restart", "confirm", true))), 16);
         app.add(pi);
+    }
+
+    private boolean piUpdating = false;
+
+    /** The Pi's own program: whether GitHub has a newer one, and a button that installs it. */
+    private void software(LinearLayout card) {
+        Ui ui = app.ui;
+        TextView state = ui.text(piUpdating ? "Updating the Pi. This takes up to a minute." : "Checking its software…", 14, Ui.SOFT, false);
+        ui.gap(card, state, 6);
+        LinearLayout action = ui.column();
+        card.addView(action);
+        if (piUpdating) return;
+        app.work(() -> app.api.get("/api/update"), reply -> {
+            if (!reply.isNull("error")) {
+                state.setText(reply.getString("error"));
+            } else if (!reply.getBoolean("available")) {
+                state.setText("Software is up to date (" + reply.getString("latest") + ").");
+            } else {
+                state.setText("New software: " + reply.getString("subject"));
+                state.setTextColor(Ui.ACCENT);
+                ui.gap(action, ui.button("Update the Pi", true, () -> ui.sheet("Update the Pi?",
+                        ui.text("It downloads the latest version from this project on GitHub, tests it, then restarts its service. "
+                                + "Transfers in progress will stop.", 14, Ui.SOFT, false),
+                        "Update", this::updatePi)), 12);
+            }
+        }, why -> state.setText(why.startsWith("Not found")
+                ? "Its software is too old to update from here. Update it once by hand."
+                : why));
+    }
+
+    private void updatePi() {
+        if (piUpdating) return;
+        piUpdating = true;
+        app.show(MainActivity.SETTINGS);
+        final Api api = app.api;
+        app.background(() -> {
+            String done;
+            try {
+                org.json.JSONObject reply = api.post("/api/update", new org.json.JSONObject().put("confirm", true));
+                if (!reply.isNull("error")) {
+                    done = reply.getString("error");
+                } else {
+                    String changed = reply.getJSONArray("changed").toString();
+                    done = changed.length() > 2 && !cameBack(api)
+                            ? "The update was installed but the Pi has not answered since. The old files are in ~/.cache/digipi/previous on the Pi."
+                            : changed.contains("index.html") ? "Pi updated. Restart the Pi to refresh its own screen." : "Pi updated.";
+                }
+            } catch (Exception e) {
+                done = "Update not confirmed: " + MainActivity.reason(e);
+            }
+            final String message = done;
+            app.runOnUiThread(() -> {
+                piUpdating = false;
+                if (app.isDestroyed()) return;
+                app.toast(message);
+                if (app.tab == MainActivity.SETTINGS && app.api != null) app.show(MainActivity.SETTINGS);
+            });
+        });
+    }
+
+    /** Waits for the restarted service to answer: "updated" is only said if it does. */
+    private static boolean cameBack(Api api) throws InterruptedException {
+        Thread.sleep(6_000); // it is told to restart two seconds after answering
+        for (long until = System.currentTimeMillis() + 60_000; System.currentTimeMillis() < until; Thread.sleep(3_000)) {
+            try {
+                api.get("/api/status");
+                return true;
+            } catch (java.io.IOException stillRestarting) {
+                // try again
+            }
+        }
+        return false;
     }
 
     /** Asks GitHub at most once a day by itself, or whenever the button is pressed. */

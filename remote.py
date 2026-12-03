@@ -14,6 +14,7 @@ import desk_monitor
 import display
 import home
 import printing
+import updater
 import tv
 
 PORT = 8787
@@ -269,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'/api/fan': home, '/api/tv': tv, '/api/desk': desk_monitor}[path].status())
         if path == '/api/printer':
             return self.reply(printing.status())
+        if path == '/api/update':
+            return self.reply(updater.status())
         if path == '/api/files':
             return self.reply({'entries': listing(query.get('path', ''))})
         if path == '/api/file':
@@ -302,6 +305,14 @@ class Handler(BaseHTTPRequestHandler):
             if data.get('confirm') is not True:
                 raise ValueError
             return self.reply({'error': _restart()})  # restart only: nothing could switch it back on after a shutdown
+        if path == '/api/update':
+            if data.get('confirm') is not True:
+                raise ValueError
+            result = updater.update()
+            self.reply(result)
+            if result.get('changed'):  # let the answer leave before this process is replaced
+                threading.Timer(2, subprocess.run, [['systemctl', '--user', 'restart', '--no-block', 'digipi-monitor']]).start()
+            return
         if path == '/api/mkdir':
             os.mkdir(resolve(data['path']))
             return self.reply({'error': None})
@@ -418,6 +429,7 @@ def selftest():
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 200
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 409
             assert call('/api/restart', good, 'POST', b'{}')[0] == 400
+            assert call('/api/update', good, 'POST', b'{}')[0] == 400 and call('/api/update', method='POST', body=b'{}')[0] == 401
             server.shutdown()
         finally:
             os.path.ismount, shares = real_mounted, real_shares
