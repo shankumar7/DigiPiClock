@@ -72,6 +72,8 @@ final class Viewer {
     private VideoView video;
     private MediaController controls;
     private View zoomed;
+    private volatile boolean closed = false;
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> locks = new java.util.concurrent.ConcurrentHashMap<>();
 
     Viewer(MainActivity app, List<Item> items, int at) {
         this.app = app;
@@ -133,8 +135,9 @@ final class Viewer {
     }
 
     void close() {
-        release();
+        closed = true;
         showing++;
+        release();
         wipe(app);
     }
 
@@ -178,7 +181,6 @@ final class Viewer {
         }
         stage.removeAllViews();
         zoomed = null;
-        wipe(app);
     }
 
     private void show() {
@@ -220,29 +222,20 @@ final class Viewer {
         percent.setGravity(Gravity.CENTER);
         waiting.addView(percent);
         stage.addView(waiting, new FrameLayout.LayoutParams(-1, -1));
-        final Api from = app.api;
         app.background(() -> {
             try {
-                File folder = new File(app.getCacheDir(), "view");
-                folder.mkdirs();
-                File local = new File(folder, mine + "." + Kind.extension(item.name));
-                int[] last = {-1};
-                try (OutputStream out = new FileOutputStream(local)) {
-                    from.download(item.path, out, done -> {
-                        if (showing != mine) throw new IllegalStateException("closed");
-                        int now = (int) (done * 100 / Math.max(1, item.size));
-                        if (now != last[0] && now <= 100) {
-                            last[0] = now;
-                            app.runOnUiThread(() -> percent.setText("Opening…  " + now + "%"));
-                        }
-                    });
-                }
+                File local = local(item, done -> {
+                    if (showing != mine) throw new IllegalStateException("closed");
+                    int now = (int) (done * 100 / Math.max(1, item.size));
+                    app.runOnUiThread(() -> percent.setText("Opening…  " + Math.min(100, now) + "%"));
+                });
                 Object ready = prepare(local, kind);
                 app.runOnUiThread(() -> {
                     if (showing != mine || app.isDestroyed()) return;
                     stage.removeAllViews();
                     try {
                         present(local, kind, ready);
+                        ahead(mine);
                     } catch (Exception e) {
                         message("Could not show this file.", "It may be damaged. You can still save it to the phone.");
                     }
@@ -252,6 +245,63 @@ final class Viewer {
                     if (showing != mine || app.isDestroyed()) return;
                     message("Could not open it.", MainActivity.reason(e));
                 });
+            }
+        });
+    }
+
+    /**
+     * The file in the app's cache, fetched if it is not there yet. A large photo comes as a screen-sized copy
+     * made by the Pi (Save still keeps the original). Everything is removed when the viewer closes.
+     */
+    private File local(Item item, java.util.function.LongConsumer progress) throws IOException {
+        String key = Integer.toHexString(item.path.hashCode()) + "-" + item.size;
+        synchronized (locks.computeIfAbsent(key, k -> new Object())) {
+            File folder = new File(app.getCacheDir(), "view");
+            folder.mkdirs();
+            File done = new File(folder, key + "." + Kind.extension(item.name));
+            if (done.exists()) return done;
+            File part = new File(folder, key + ".part");
+            byte[] smaller = item.size > 1_500_000 && Kind.of(item.name) == Kind.IMAGE && !Kind.extension(item.name).equals("gif")
+                    ? screenSized(item) : null;
+            try (OutputStream out = new FileOutputStream(part)) {
+                if (smaller != null) out.write(smaller);
+                else app.api.download(item.path, out, progress);
+            }
+            if (closed || !part.renameTo(done)) {
+                part.delete();
+                throw new IOException("Closed");
+            }
+            return done;
+        }
+    }
+
+    /** The Pi's smaller copy, or null to fetch the original. */
+    private byte[] screenSized(Item item) {
+        try {
+            byte[] data = app.api.picture(item.path, "large");
+            if (data == null) return null;
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            // a Pi not yet updated ignores the size and sends its 320 px thumbnail
+            return Math.max(bounds.outWidth, bounds.outHeight) > 1000 ? data : null;
+        } catch (IOException | IllegalStateException e) {
+            return null;
+        }
+    }
+
+    /** Fetch the next picture while this one is being looked at, so a swipe is immediate. */
+    private void ahead(int mine) {
+        if (at + 1 >= items.size()) return;
+        Item next = items.get(at + 1);
+        if (Kind.of(next.name) != Kind.IMAGE || next.size > 30_000_000L) return;
+        app.background(() -> {
+            try {
+                local(next, done -> {
+                    if (closed) throw new IllegalStateException("closed");
+                });
+            } catch (Exception ignored) {
+                // it will be fetched again, with its error shown, if swiped to
             }
         });
     }

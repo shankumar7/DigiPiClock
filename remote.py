@@ -6,7 +6,7 @@
 
 Every request needs the token a phone received when it paired. Files are limited to the NAS drives.
 """
-import hashlib, hmac, io, json, mimetypes, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, hmac, io, json, mimetypes, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -24,8 +24,8 @@ PAIRING = os.path.join(DIR, 'remote-pairing.json')
 NAS_ROOT = '/srv/nas'
 CODE_SECONDS, CODE_TRIES = 180, 5
 THUMBS = os.path.expanduser('~/.cache/digipi/thumbs')  # on the SD card: nothing is ever written to the drives to view them
-THUMB_SIDE = 320
-_thumbing = threading.Semaphore(2)  # a fanless Pi: two pictures at a time
+SIDES = {'small': 320, 'large': 2048}  # a grid tile, or a full screen without sending a whole camera original
+_thumbing = threading.Semaphore(3)  # a fanless Pi: two pictures at a time
 
 _status = lambda: {}
 _restart = lambda: 'Restart is not available.'
@@ -111,7 +111,7 @@ def listing(path):
                 entries.append({'name': e.name, 'dir': folder, 'size': 0 if folder else info.st_size, 'time': int(info.st_mtime)})
             except OSError:
                 continue
-    return sorted(entries, key=lambda e: (not e['dir'], e['name'].lower()))[:2000]
+    return sorted(entries, key=lambda e: (not e['dir'], e['name'].lower()))[:20000]
 
 
 def store(path, source, length):
@@ -145,11 +145,13 @@ def byte_range(header, size):
     return (first, last) if first <= last < size else None
 
 
-def thumbnail(path):
-    """A small JPEG of a picture on a drive, cached off the drive. FileNotFoundError if none can be made."""
+def thumbnail(path, size='small'):
+    """A smaller JPEG of a picture on a drive, cached off the drive. FileNotFoundError if none can be made."""
+    side = SIDES[size]
     full = resolve(path)
     info = os.stat(full)
-    cached = os.path.join(THUMBS, digest(f'{full}|{info.st_mtime_ns}|{info.st_size}') + '.jpg')
+    name = f'{full}|{info.st_mtime_ns}|{info.st_size}' + ('' if size == 'small' else f'|{side}')
+    cached = os.path.join(THUMBS, digest(name) + '.jpg')  # shortcut: never trimmed; add a cap if the SD card fills
     try:
         with open(cached, 'rb') as f:
             return f.read()
@@ -159,9 +161,9 @@ def thumbnail(path):
         from PIL import Image, ImageOps
         Image.MAX_IMAGE_PIXELS = 50_000_000
         with _thumbing, Image.open(full) as picture:
-            picture.draft('RGB', (THUMB_SIDE, THUMB_SIDE))
+            picture.draft('RGB', (side, side))
             small = ImageOps.exif_transpose(picture)
-            small.thumbnail((THUMB_SIDE, THUMB_SIDE))
+            small.thumbnail((side, side))
             out = io.BytesIO()
             small.convert('RGB').save(out, 'JPEG', quality=80)
     except Exception:  # no PIL, not a picture, or too large: the app shows an icon instead
@@ -185,12 +187,20 @@ def copy(source, out, length):
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'  # one connection serves many thumbnails; every answer states its length
     timeout = 60
 
     def reply(self, data, code=200):
         body = json.dumps(data).encode()
+        packed = len(body) > 2000 and 'gzip' in self.headers.get('Accept-Encoding', '')
+        if packed:
+            body = gzip.compress(body, 5)
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
+        if packed:
+            self.send_header('Content-Encoding', 'gzip')
+        if code >= 400 or self.close_connection:
+            self.send_header('Connection', 'close')  # a refused request may have left its body unread
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -213,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request_safely(self, work):
         url = urlparse(self.path)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if self.command == 'PUT' or url.path == '/api/print':
+            self.close_connection = True  # never reuse a connection that carried a file
         try:
             if url.path != '/pair' and not allowed(self.headers.get('Authorization')):
                 time.sleep(1)  # slows down guessing
@@ -277,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/file':
             return self.send_file(resolve(query['path']))
         if path == '/api/thumb':
-            data = thumbnail(query['path'])
+            data = thumbnail(query['path'], query.get('size', 'small'))
             self.send_response(200)
             self.send_header('Content-Type', 'image/jpeg')
             self.send_header('Content-Length', str(len(data)))
@@ -424,6 +436,22 @@ def selftest():
                 assert part(bad)[0] == 416, bad
             assert part('bytes=0-1', 'usb1/../cfg/t.json')[0] == 400
             assert call('/api/thumb?path=usb1/f.txt', good)[0] == 404
+            assert call('/api/thumb?path=usb1/f.txt&size=huge', good)[0] == 400
+            import http.client
+            line = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=10)
+            for n in range(300):
+                open(os.path.join(share, f'many-{n:03}'), 'w').close()
+            socks = []
+            for _ in range(2):
+                line.request('GET', '/api/files?path=usb1', headers={'Authorization': good, 'Accept-Encoding': 'gzip'})
+                answer = line.getresponse()
+                assert answer.getheader('Content-Encoding') == 'gzip' and b'many-299' in gzip.decompress(answer.read())
+                socks.append(line.sock)
+            assert socks[0] is socks[1] is not None, 'connection not reused'
+            line.request('POST', '/api/mkdir', b'{}', {})
+            answer = line.getresponse()
+            assert answer.status == 401 and answer.getheader('Connection') == 'close' and answer.read()
+            line.close()
             assert call('/api/thumb?path=usb1/../cfg/t.json', good)[0] == 400
             assert call('/api/file?path=usb1/../cfg/t.json', good)[0] == 400
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 200

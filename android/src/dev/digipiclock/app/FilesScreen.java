@@ -25,6 +25,8 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -52,8 +54,9 @@ final class FilesScreen {
             return value.getByteCount();
         }
     };
-    private final ExecutorService thumbWorker = Executors.newFixedThreadPool(2);
-    private boolean noThumbs = false; // set when the Pi cannot make them, until the folder changes
+    private final ExecutorService thumbWorker = Executors.newFixedThreadPool(4);
+    private volatile int misses = 0; // several in a row: the Pi cannot make them here, stop asking
+    private final java.util.Map<String, JSONObject> seen = new java.util.HashMap<>(); // last list of each folder
     private List<Entry> entries = new ArrayList<>();
     private LinearLayout list;
     private String search = "";
@@ -72,7 +75,7 @@ final class FilesScreen {
     void show() {
         Ui ui = app.ui;
         final String here = folder;
-        noThumbs = false;
+        misses = 0;
         search = "";
         shown = PAGE;
         app.subtitle(here.isEmpty() ? "Tap a file to view it" : "Hold a file to save it");
@@ -81,27 +84,59 @@ final class FilesScreen {
             app.add(ui.row(ui.button("New folder", false, this::newFolder),
                     ui.button("Upload", true, () -> app.pick(MainActivity.PICK_UPLOAD))));
         }
-        app.load(() -> app.api.get("/api/files?path=" + Api.encode(here)), reply -> {
-            JSONArray found = reply.getJSONArray("entries");
-            entries = new ArrayList<>();
-            for (int i = 0; i < found.length(); i++) {
-                JSONObject o = found.getJSONObject(i);
-                Entry e = new Entry();
-                e.name = o.getString("name");
-                e.dir = o.getBoolean("dir");
-                e.size = o.optLong("size");
-                e.time = o.optLong("time");
-                e.path = here.isEmpty() ? e.name : here + "/" + e.name;
-                entries.add(e);
+        final LinearLayout page = app.add(app.ui.column());
+        final JSONObject before = seen.get(here);
+        Loader waiting = null;
+        if (before != null) {
+            try {
+                render(page, here, before);
+            } catch (org.json.JSONException e) {
+                seen.remove(here);
             }
-            if (entries.isEmpty()) {
-                app.note(here.isEmpty() ? "No drive is mounted on the Pi." : "This folder is empty.");
-                return;
-            }
-            if (!here.isEmpty() && entries.size() > 6) finder();
-            list = app.add(ui.column());
-            fill();
+        } else {
+            page.addView(waiting = new Loader(app));
+        }
+        final Loader loader = waiting;
+        app.work(() -> app.api.get("/api/files?path=" + Api.encode(here)), reply -> {
+            if (loader != null) page.removeView(loader);
+            seen.put(here, reply);
+            if (before == null || !before.toString().equals(reply.toString())) render(page, here, reply);
+        }, why -> {
+            if (loader != null) page.removeView(loader);
+            if (before != null) app.toast("Showing the last list. " + why);
+            else page.addView(app.ui.text(why, 14.5f, Ui.WARN, false));
         });
+    }
+
+    void forget() {
+        seen.clear();
+        thumbs.evictAll();
+        File[] old = new File(app.getCacheDir(), "thumbs").listFiles();
+        if (old != null) for (File f : old) f.delete();
+    }
+
+    private void render(LinearLayout page, String here, JSONObject reply) throws org.json.JSONException {
+        page.removeAllViews();
+        JSONArray found = reply.getJSONArray("entries");
+        entries = new ArrayList<>();
+        for (int i = 0; i < found.length(); i++) {
+            JSONObject o = found.getJSONObject(i);
+            Entry e = new Entry();
+            e.name = o.getString("name");
+            e.dir = o.getBoolean("dir");
+            e.size = o.optLong("size");
+            e.time = o.optLong("time");
+            e.path = here.isEmpty() ? e.name : here + "/" + e.name;
+            entries.add(e);
+        }
+        if (entries.isEmpty()) {
+            app.ui.gap(page, app.ui.text(here.isEmpty() ? "No drive is mounted on the Pi." : "This folder is empty.", 14.5f, Ui.SOFT, false), 8);
+            return;
+        }
+        if (!here.isEmpty() && entries.size() > 6) finder(page);
+        list = app.ui.column();
+        page.addView(list);
+        fill();
     }
 
     /** Where you are: every step is a way back. */
@@ -136,7 +171,7 @@ final class FilesScreen {
         return t;
     }
 
-    private void finder() {
+    private void finder(LinearLayout page) {
         EditText box = app.field("Search this folder", "", InputType.TYPE_CLASS_TEXT);
         box.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -149,13 +184,13 @@ final class FilesScreen {
                 fill();
             }
         });
-        app.add(box);
+        app.ui.gap(page, box, 8);
         boolean dated = entries.get(0).time > 0; // an older Pi does not send dates
-        app.add(app.ui.segments(dated ? new String[]{"Name", "Newest", "Largest"} : new String[]{"Name", "Largest"},
+        app.ui.gap(page, app.ui.segments(dated ? new String[]{"Name", "Newest", "Largest"} : new String[]{"Name", "Largest"},
                 dated ? sort : (sort == 2 ? 1 : 0), i -> {
                     sort = dated || i == 0 ? i : 2;
                     fill();
-                }));
+                }), 8);
     }
 
     private void fill() {
@@ -278,18 +313,30 @@ final class FilesScreen {
         final Api from = app.api;
         final String where = folder;
         thumbWorker.execute(() -> {
-            if (noThumbs || !where.equals(folder) || app.tab != MainActivity.FILES) return;
+            if (!where.equals(folder) || app.tab != MainActivity.FILES) return;
             try {
-                byte[] data = from.thumbnail(e.path);
-                if (data == null) {
-                    noThumbs = e.size < 30_000_000L; // one large or odd picture failing says nothing about the rest
-                    return;
+                File folderOnPhone = new File(app.getCacheDir(), "thumbs");
+                File kept = new File(folderOnPhone, Integer.toHexString(key.hashCode()) + "-" + e.size + "-" + e.time);
+                Bitmap bitmap = BitmapFactory.decodeFile(kept.getPath());
+                if (bitmap == null) {
+                    if (misses >= 3) return;
+                    byte[] data = from.picture(e.path, "small");
+                    if (data == null) {
+                        misses++;
+                        return;
+                    }
+                    misses = 0;
+                    bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
+                    if (bitmap == null) return;
+                    folderOnPhone.mkdirs();
+                    try (OutputStream out = new FileOutputStream(kept)) {
+                        out.write(data);
+                    }
                 }
-                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
-                if (bitmap == null) return;
+                final Bitmap ready2 = bitmap;
                 app.runOnUiThread(() -> {
-                    thumbs.put(key, bitmap);
-                    into.setImageBitmap(bitmap);
+                    thumbs.put(key, ready2);
+                    into.setImageBitmap(ready2);
                     into.setAlpha(0f);
                     into.animate().alpha(1f).setDuration(220).start();
                 });

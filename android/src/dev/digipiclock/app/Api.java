@@ -64,11 +64,9 @@ final class Api {
             String text = read(code < 400 ? c.getInputStream() : c.getErrorStream());
             JSONObject json = new JSONObject(text);
             if (code >= 400) throw new IOException(json.optString("error", "Error " + code));
-            return json;
+            return json; // read to the end and not disconnected, so the next request reuses the connection
         } catch (org.json.JSONException e) {
             throw new IOException("Unexpected answer from the Pi");
-        } finally {
-            c.disconnect();
         }
     }
 
@@ -81,6 +79,7 @@ final class Api {
         HttpURLConnection c = open("POST", path);
         byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
         c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Connection", "close"); // a command must not be lost on a connection that went stale
         c.setDoOutput(true);
         c.setFixedLengthStreamingMode(data.length);
         try (OutputStream out = c.getOutputStream()) {
@@ -91,6 +90,7 @@ final class Api {
 
     JSONObject send(String method, String path, InputStream source, long length, LongConsumer progress) throws IOException {
         HttpURLConnection c = open(method, path);
+        c.setRequestProperty("Connection", "close");
         c.setDoOutput(true);
         c.setFixedLengthStreamingMode(length);
         try (OutputStream out = c.getOutputStream()) {
@@ -108,33 +108,80 @@ final class Api {
         return java.util.Collections.singletonMap("Authorization", "Bearer " + token);
     }
 
-    /** A small picture of an image on a drive, or null if the Pi cannot make one. */
-    byte[] thumbnail(String path) throws IOException {
-        HttpURLConnection c = open("GET", "/api/thumb?path=" + encode(path));
-        try {
-            if (c.getResponseCode() != 200) return null;
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try (InputStream in = c.getInputStream()) {
-                copy(in, out, total -> {
-                    if (total > 2_000_000) throw new IllegalStateException("not a thumbnail");
-                });
-            }
-            return out.toByteArray();
-        } finally {
-            c.disconnect();
+    /** A smaller copy of an image on a drive ("small" or "large"), or null if the Pi cannot make one. */
+    byte[] picture(String path, String size) throws IOException {
+        HttpURLConnection c = open("GET", "/api/thumb?size=" + size + "&path=" + encode(path));
+        if (c.getResponseCode() != 200) {
+            read(c.getErrorStream());
+            return null;
         }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (InputStream in = c.getInputStream()) {
+            copy(in, out, total -> {
+                if (total > 4_000_000) throw new IllegalStateException("not a preview");
+            });
+        }
+        if (out.size() != c.getContentLengthLong()) throw new IOException("The picture was cut off");
+        return out.toByteArray();
     }
 
+    /**
+     * Copies a file from a drive. A dropped connection is picked up where it stopped, up to five tries in a row
+     * without any progress. Failing to write on the phone is not retried.
+     */
     void download(String path, OutputStream out, LongConsumer progress) throws IOException {
-        HttpURLConnection c = open("GET", "/api/file?path=" + encode(path));
-        try {
-            if (c.getResponseCode() != 200) throw new IOException("Could not download (" + c.getResponseCode() + ")");
-            long expected = c.getContentLengthLong();
-            try (InputStream in = c.getInputStream()) {
-                if (copy(in, out, progress) != expected) throw new IOException("The download was cut off");
+        byte[] block = new byte[1 << 17];
+        long done = 0, total = -1;
+        for (int failures = 0; ; ) {
+            HttpURLConnection c = null;
+            try {
+                int code;
+                InputStream in;
+                try {
+                    c = open("GET", "/api/file?path=" + encode(path));
+                    c.setReadTimeout(20000);
+                    if (done > 0) c.setRequestProperty("Range", "bytes=" + done + "-");
+                    code = c.getResponseCode();
+                    in = code < 400 ? c.getInputStream() : null;
+                } catch (IOException unreachable) {
+                    code = 0;
+                    in = null;
+                }
+                if (code != 0) {
+                    if (code != (done > 0 ? 206 : 200)) throw new IOException("Could not download (" + code + ")");
+                    long length = c.getContentLengthLong();
+                    if (total < 0) total = length;
+                    else if (length != total - done) throw new IOException("The file changed while downloading");
+                    try (InputStream body = in) {
+                        while (done < total) {
+                            int n;
+                            try {
+                                n = body.read(block);
+                            } catch (IOException dropped) {
+                                break;
+                            }
+                            if (n < 0) break;
+                            out.write(block, 0, n);
+                            done += n;
+                            failures = 0;
+                            if (progress != null) progress.accept(done);
+                        }
+                    }
+                }
+            } finally {
+                if (c != null) c.disconnect();
             }
-        } finally {
-            c.disconnect();
+            if (total >= 0 && done >= total) return;
+            if (++failures > 5) {
+                throw new IOException(done == 0 && total < 0 ? "The Pi cannot be reached"
+                        : "It kept stopping. If this file always fails, the drive may not be able to read it");
+            }
+            if (progress != null) progress.accept(done); // lets a cancelled transfer stop here
+            try {
+                Thread.sleep(Math.min(8000, 500L << failures));
+            } catch (InterruptedException e) {
+                throw new IOException("Stopped");
+            }
         }
     }
 

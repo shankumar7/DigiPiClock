@@ -235,6 +235,9 @@ A small native app for your phone, from anywhere:
 
 - **Home:** time, drive space, Pi health and one-tap shortcuts.
 - **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. Upload, new folder, search and sort are there too. Thumbnails need `python3-pil` on the Pi.
+- **Speed and reliability:** a folder you have visited appears at once and refreshes behind; large photos
+  open as screen-sized copies (**Save** keeps the original) and the next one is fetched ahead; a download
+  that drops carries on where it stopped. Uploads do not resume.
 - **Remote:** fan, TV direction pad, monitor input, brightness and volume.
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
@@ -442,7 +445,8 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 - The dashboard listens only on `127.0.0.1` and accepts actions only from its own page.
 - The app service listens only on the Pi's Tailscale address, needs the token a phone got by pairing,
   and can read and add files only inside the NAS drives. Anyone holding a paired, unlocked phone has
-  that access.
+  that access. The app keeps small thumbnails of pictures you have browsed in its private cache; **Forget
+  this Pi** removes them. The Pi keeps its resized copies in `~/.cache/digipi/thumbs`.
 - Shares need a password. The NAS firewall allows SSH and SMB from your local network and Tailscale.
 - The fan protocol is not authenticated: anyone on your Wi-Fi can control the fan.
 - The Google Tasks permission technically allows editing tasks; the app only changes whether one is
@@ -480,6 +484,7 @@ the `include "/etc/nftables.nas"` line in `/etc/nftables.conf`; restore `smb.con
 |---|---|
 | Clock does not open at boot | Check desktop auto-login and `~/.config/labwc/autostart` |
 | "Monitoring unavailable" | Restart the dashboard service and check its logs |
+| A file will not open or copy, other files are fine | Run `journalctl -k \| grep "medium error"`. If it names the drive, copy your files elsewhere and replace it; do not run a repair first |
 | A drive shows "Unplugged" or "Not mounted" | Reconnect it; check `lsblk` and `journalctl -k` before any repair |
 | Finder says you lack permission on a folder | Eject all shares from this Pi and reconnect; make sure no `vfs objects` line was added to `smb.conf` |
 | Touchscreen stops responding | Shut down, remove power, check the display cable |

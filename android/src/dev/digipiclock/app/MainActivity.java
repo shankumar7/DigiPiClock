@@ -37,7 +37,8 @@ public class MainActivity extends Activity {
     private static final int[] ICONS = {R.drawable.ic_home, R.drawable.ic_files, R.drawable.ic_control,
             R.drawable.ic_print, R.drawable.ic_settings};
 
-    private final ExecutorService worker = Executors.newFixedThreadPool(4);
+    private final ExecutorService worker = Executors.newFixedThreadPool(6);
+    private int moving = 0; // transfers under way: the screen stays on so the phone does not suspend them
     SharedPreferences prefs;
     Ui ui;
     Api api;
@@ -74,6 +75,7 @@ public class MainActivity extends Activity {
         connect();
         build();
         Viewer.wipe(this);
+        trimThumbnails();
         if (!accept(getIntent())) show(HOME);
         settings.checkForUpdate(false);
     }
@@ -233,6 +235,14 @@ public class MainActivity extends Activity {
             return insets;
         });
         setContentView(frame);
+    }
+
+    private void trimThumbnails() {
+        java.io.File[] kept = new java.io.File(getCacheDir(), "thumbs").listFiles();
+        if (kept == null) return;
+        long bytes = 0;
+        for (java.io.File f : kept) bytes += f.length();
+        if (bytes > 100_000_000L) for (java.io.File f : kept) f.delete();
     }
 
     // ---------------- the file viewer, over everything ----------------
@@ -406,6 +416,7 @@ public class MainActivity extends Activity {
 
         Transfer(String what) {
             this.what = what;
+            if (moving++ == 0) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             label = ui.text(what, 14, Ui.INK, true);
             box.setBackground(ui.framed(Ui.RAISE, 16));
             box.addView(label);
@@ -432,6 +443,7 @@ public class MainActivity extends Activity {
 
         void finish(String message, Runnable open) {
             runOnUiThread(() -> {
+                if (--moving == 0) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 if (isDestroyed()) return;
                 label.setText(message);
                 if (viewer != null) toast(message);

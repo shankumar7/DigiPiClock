@@ -46,6 +46,7 @@ final class SettingsScreen {
             app.prefs.edit().remove("token").apply();
             app.connect();
             app.files.folder = "";
+            app.files.forget();
             app.show(MainActivity.HOME);
         })), 16);
         app.add(phone);
