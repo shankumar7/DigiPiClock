@@ -46,9 +46,10 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 
 <table>
 <tr><th>Home</th><th>Files</th><th>Print</th></tr>
-<tr><td><img src="docs/screenshots/app-home.png" width="240" alt="App home with the time, drive usage rings and device shortcuts"></td><td><img src="docs/screenshots/app-files.png" width="240" alt="Folders and files on a NAS drive, with upload and new folder"></td><td><img src="docs/screenshots/app-print.png" width="240" alt="Printer status, ink levels, queue and a document preview"></td></tr>
+<tr><td><img src="docs/screenshots/app-home.png" width="240" alt="App home with the time, drive usage rings and device shortcuts"></td><td><img src="docs/screenshots/app-files.png" width="240" alt="A folder of photos on a NAS drive as a grid of thumbnails, with search and sorting"></td><td><img src="docs/screenshots/app-print.png" width="240" alt="Printer status, ink levels, queue and a document preview"></td></tr>
 <tr><th>Fan</th><th>TV</th><th>Monitor</th></tr>
 <tr><td><img src="docs/screenshots/app-fan.png" width="240" alt="Fan speed as six rising columns"></td><td><img src="docs/screenshots/app-tv.png" width="240" alt="Round direction pad with volume and app buttons"></td><td><img src="docs/screenshots/app-monitor.png" width="240" alt="Input switch with brightness and volume sliders"></td></tr>
+<tr><td><img src="docs/screenshots/app-viewer.png" width="240" alt="A PDF from a NAS drive open inside the app"></td><td></td><td></td></tr>
 </table>
 
 Captured in an Android emulator with sample data. [Download the app](https://github.com/shankumar7/DigiPiClock/releases/latest) ·
@@ -63,7 +64,7 @@ Captured in an Android emulator with sample data. [Download the app](https://git
 | **Screen** | Brightness and a scheduled night mode | A backlight the Pi can control |
 | **System** | Temperature, power, CPU, memory, network, services, shut down and restart | Nothing extra |
 | **NAS** (optional) | Password-protected file shares from USB drives, with a Storage view | One or more USB drives |
-| **Android app** (optional) | Files, remote control and printing from your phone, anywhere | An Android 11+ phone and Tailscale |
+| **Android app** (optional) | View files, remote control and printing from your phone, anywhere | An Android 11+ phone and Tailscale |
 | **Remote access** (optional) | Reach your files away from home | A Tailscale account |
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
@@ -233,7 +234,7 @@ Anyone on your local network or tailnet can print.
 A small native app for your phone, from anywhere:
 
 - **Home:** time, drive space, Pi health and one-tap shortcuts.
-- **Files:** browse, download and upload on the NAS drives.
+- **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. Upload, new folder, search and sort are there too. Thumbnails need `python3-pil` on the Pi.
 - **Remote:** fan, TV direction pad, monitor input, brightness and volume.
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.

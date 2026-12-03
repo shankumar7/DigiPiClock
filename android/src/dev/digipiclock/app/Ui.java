@@ -189,7 +189,7 @@ final class Ui {
             view.setBackground(ui.pressable(SURFACE, 18));
             icon = ui.bubble(image, SOFT, RAISE);
             view.addView(icon);
-            ui.gap(view, ui.text(name, 16, INK, true), 14);
+            ui.gap(view, ui.text(name, 16, INK, true), 10);
             detail = ui.text("…", 13, SOFT, false);
             detail.setSingleLine(true);
             detail.setEllipsize(android.text.TextUtils.TruncateAt.END);

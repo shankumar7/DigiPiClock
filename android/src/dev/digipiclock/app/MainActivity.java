@@ -56,6 +56,10 @@ public class MainActivity extends Activity {
     private int generation = 0; // answers for a screen that has been left are ignored
     private boolean visible = false;
 
+    private FrameLayout frame;
+    private Viewer viewer;
+    private View screen; // the app itself, under the viewer
+
     final FilesScreen files = new FilesScreen(this);
     final PrintScreen print = new PrintScreen(this);
     private final HomeScreen home = new HomeScreen(this);
@@ -69,6 +73,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("digipi", MODE_PRIVATE);
         connect();
         build();
+        Viewer.wipe(this);
         if (!accept(getIntent())) show(HOME);
         settings.checkForUpdate(false);
     }
@@ -88,11 +93,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         visible = false;
+        if (viewer != null) viewer.pause();
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        if (viewer != null) viewer.close();
         worker.shutdown();
         super.onDestroy();
     }
@@ -144,11 +151,6 @@ public class MainActivity extends Activity {
     private void build() {
         LinearLayout root = ui.column();
         root.setBackgroundColor(Ui.GROUND);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return insets;
-        });
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -221,7 +223,42 @@ public class MainActivity extends Activity {
         nav.addView(bar, new FrameLayout.LayoutParams(-1, -1));
         nav.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placePill(false));
         root.addView(nav, around);
-        setContentView(root);
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(Ui.GROUND);
+        screen = root;
+        frame.addView(root);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        setContentView(frame);
+    }
+
+    // ---------------- the file viewer, over everything ----------------
+
+    void openViewer(java.util.List<Viewer.Item> items, int at) {
+        if (viewer != null) return;
+        viewer = new Viewer(this, items, at);
+        View layer = viewer.view();
+        frame.addView(layer);
+        screen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        layer.setAlpha(0f);
+        layer.setScaleX(.94f);
+        layer.setScaleY(.94f);
+        layer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(Ui.EASE).start();
+    }
+
+    void closeViewer() {
+        if (viewer == null) return;
+        Viewer closing = viewer;
+        viewer = null;
+        screen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        View layer = closing.view();
+        closing.close();
+        layer.animate().alpha(0f).scaleX(.96f).scaleY(.96f).setDuration(160).setInterpolator(Ui.EASE)
+                .withEndAction(() -> frame.removeView(layer)).start();
+        // transfers started inside the viewer were hidden behind it
     }
 
     private void placePill(boolean animate) {
@@ -238,6 +275,7 @@ public class MainActivity extends Activity {
 
     void show(int index) {
         boolean moved = index != tab;
+        int from = Integer.compare(index, tab);
         tab = index;
         generation++;
         content.removeAllViews();
@@ -262,6 +300,10 @@ public class MainActivity extends Activity {
         else if (tab == PRINT) print.show();
         else settings.show();
         for (int i = 0; i < content.getChildCount(); i++) Ui.arrive(content.getChildAt(i), i);
+        if (moved) {
+            content.setTranslationX(dp(28) * from);
+            content.animate().translationX(0).setDuration(300).setInterpolator(Ui.EASE).start();
+        }
     }
 
     void subtitle(String value) {
@@ -374,6 +416,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.setMargins(0, dp(4), 0, dp(4));
             transfers.addView(box, p);
+            if (viewer != null) toast(what);
         }
 
         /** Safe to call from the worker thread. */
@@ -391,6 +434,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 label.setText(message);
+                if (viewer != null) toast(message);
                 label.setTextColor(open == null ? Ui.INK : Ui.ACCENT);
                 progress.setVisibility(View.GONE);
                 if (open != null) ui.tap(box, open);
@@ -463,6 +507,10 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (viewer != null) {
+            if (!viewer.back()) closeViewer();
+            return;
+        }
         if (api != null && tab == FILES && files.up()) return;
         if (api != null && tab != HOME) show(HOME);
         else super.onBackPressed();

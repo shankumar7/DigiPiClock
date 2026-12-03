@@ -32,7 +32,7 @@ final class Ring extends View {
 
     @Override
     protected void onMeasure(int width, int height) {
-        int side = Math.round(108 * getResources().getDisplayMetrics().density);
+        int side = Math.round(92 * getResources().getDisplayMetrics().density);
         setMeasuredDimension(resolveSize(side, width), side);
     }
 

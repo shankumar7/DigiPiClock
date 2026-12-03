@@ -6,7 +6,7 @@
 
 Every request needs the token a phone received when it paired. Files are limited to the NAS drives.
 """
-import hashlib, hmac, json, os, secrets, shutil, subprocess, sys, tempfile, time
+import hashlib, hmac, io, json, mimetypes, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -22,6 +22,9 @@ TOKENS = os.path.join(DIR, 'remote-tokens.json')  # hashes only
 PAIRING = os.path.join(DIR, 'remote-pairing.json')
 NAS_ROOT = '/srv/nas'
 CODE_SECONDS, CODE_TRIES = 180, 5
+THUMBS = os.path.expanduser('~/.cache/digipi/thumbs')  # on the SD card: nothing is ever written to the drives to view them
+THUMB_SIDE = 320
+_thumbing = threading.Semaphore(2)  # a fanless Pi: two pictures at a time
 
 _status = lambda: {}
 _restart = lambda: 'Restart is not available.'
@@ -103,7 +106,8 @@ def listing(path):
                 continue
             try:
                 folder = e.is_dir()
-                entries.append({'name': e.name, 'dir': folder, 'size': 0 if folder else e.stat().st_size})
+                info = e.stat()
+                entries.append({'name': e.name, 'dir': folder, 'size': 0 if folder else info.st_size, 'time': int(info.st_mtime)})
             except OSError:
                 continue
     return sorted(entries, key=lambda e: (not e['dir'], e['name'].lower()))[:2000]
@@ -126,6 +130,48 @@ def store(path, source, length):
     finally:
         if os.path.exists(part):
             os.remove(part)
+
+
+def byte_range(header, size):
+    """(first, last) for one "bytes=a-b" header, or None if it cannot be satisfied."""
+    found = re.fullmatch(r'bytes=(\d{0,15})-(\d{0,15})', header)
+    if not found or found[1] == found[2] == '':
+        return None
+    if found[1] == '':  # the last N bytes
+        first, last = max(0, size - int(found[2])), size - 1
+    else:
+        first, last = int(found[1]), min(int(found[2]) if found[2] else size - 1, size - 1)
+    return (first, last) if first <= last < size else None
+
+
+def thumbnail(path):
+    """A small JPEG of a picture on a drive, cached off the drive. FileNotFoundError if none can be made."""
+    full = resolve(path)
+    info = os.stat(full)
+    cached = os.path.join(THUMBS, digest(f'{full}|{info.st_mtime_ns}|{info.st_size}') + '.jpg')
+    try:
+        with open(cached, 'rb') as f:
+            return f.read()
+    except OSError:
+        pass
+    try:
+        from PIL import Image, ImageOps
+        Image.MAX_IMAGE_PIXELS = 50_000_000
+        with _thumbing, Image.open(full) as picture:
+            picture.draft('RGB', (THUMB_SIDE, THUMB_SIDE))
+            small = ImageOps.exif_transpose(picture)
+            small.thumbnail((THUMB_SIDE, THUMB_SIDE))
+            out = io.BytesIO()
+            small.convert('RGB').save(out, 'JPEG', quality=80)
+    except Exception:  # no PIL, not a picture, or too large: the app shows an icon instead
+        raise FileNotFoundError(path)
+    try:
+        os.makedirs(THUMBS, mode=0o700, exist_ok=True)
+        with open(cached, 'wb') as f:
+            f.write(out.getvalue())
+    except OSError:
+        pass
+    return out.getvalue()
 
 
 def copy(source, out, length):
@@ -191,6 +237,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         self.handle_request_safely(self.put)
 
+    def send_file(self, full):
+        """The whole file, or the one part a media player asked for."""
+        with open(full, 'rb') as f:
+            size = os.fstat(f.fileno()).st_size
+            wanted = self.headers.get('Range')
+            part = byte_range(wanted, size) if wanted else (0, size - 1)
+            if part is None:
+                self.send_response(416)
+                self.send_header('Content-Range', f'bytes */{size}')
+                self.send_header('Content-Length', '0')
+                return self.end_headers()
+            first, last = part
+            self.send_response(206 if wanted else 200)
+            self.send_header('Content-Type', mimetypes.guess_type(full)[0] or 'application/octet-stream')
+            self.send_header('Content-Length', str(last - first + 1))
+            self.send_header('Accept-Ranges', 'bytes')
+            if wanted:
+                self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
+            self.end_headers()
+            f.seek(first)
+            try:
+                copy(f, self.wfile, last - first + 1)
+            except OSError:
+                self.close_connection = True  # the player stopped reading; headers are already sent
+
     def get(self, path, query):
         if path == '/api/status':
             return self.reply(_status())
@@ -201,15 +272,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/files':
             return self.reply({'entries': listing(query.get('path', ''))})
         if path == '/api/file':
-            full = resolve(query['path'])
-            with open(full, 'rb') as f:
-                size = os.fstat(f.fileno()).st_size
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/octet-stream')
-                self.send_header('Content-Length', str(size))
-                self.end_headers()
-                shutil.copyfileobj(f, self.wfile, 1 << 20)
-            return None
+            return self.send_file(resolve(query['path']))
+        if path == '/api/thumb':
+            data = thumbnail(query['path'])
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/jpeg')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         raise FileNotFoundError
 
     def post(self, path, query):
@@ -329,6 +399,21 @@ def selftest():
             assert call('/api/files?path=usb1')[0] == 401
             assert b'f.txt' in call('/api/files?path=usb1', good)[1]
             assert call('/api/file?path=usb1/f.txt', good) == (200, b'hello')
+
+            def part(wanted, path='usb1/f.txt'):
+                request = urllib.request.Request(f'{base}/api/file?path={path}', headers={'Authorization': good, 'Range': wanted})
+                try:
+                    with urllib.request.urlopen(request, timeout=10) as r:
+                        return r.status, r.read()
+                except HTTPError as e:
+                    return e.code, e.read()
+            assert part('bytes=1-3') == (206, b'ell') and part('bytes=2-') == (206, b'llo') and part('bytes=-2') == (206, b'lo')
+            assert part('bytes=3-999') == (206, b'lo')
+            for bad in ('bytes=9-', 'bytes=3-1', 'bytes=-', 'items=0-1', 'bytes=0-1,3-4'):
+                assert part(bad)[0] == 416, bad
+            assert part('bytes=0-1', 'usb1/../cfg/t.json')[0] == 400
+            assert call('/api/thumb?path=usb1/f.txt', good)[0] == 404
+            assert call('/api/thumb?path=usb1/../cfg/t.json', good)[0] == 400
             assert call('/api/file?path=usb1/../cfg/t.json', good)[0] == 400
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 200
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 409

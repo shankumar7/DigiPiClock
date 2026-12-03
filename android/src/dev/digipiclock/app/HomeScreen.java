@@ -19,7 +19,7 @@ final class HomeScreen {
 
     void show() {
         Ui ui = app.ui;
-        app.subtitle(app.prefs.getString("address", ""));
+        app.subtitle("Over Tailscale");
 
         LinearLayout hero = ui.column();
         hero.setPadding(ui.dp(22), ui.dp(18), ui.dp(22), ui.dp(20));
@@ -27,7 +27,7 @@ final class HomeScreen {
         TextClock time = new TextClock(app);
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("HH:mm");
-        time.setTextSize(64);
+        time.setTextSize(52);
         time.setTextColor(Ui.INK);
         time.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         time.setIncludeFontPadding(false);

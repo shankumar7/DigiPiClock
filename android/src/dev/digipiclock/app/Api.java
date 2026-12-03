@@ -99,6 +99,32 @@ final class Api {
         return check(answer(c));
     }
 
+    /** Where a file can be streamed from, for the media player. The token goes in a header, never in the address. */
+    String fileAddress(String path) {
+        return base + "/api/file?path=" + encode(path);
+    }
+
+    java.util.Map<String, String> headers() {
+        return java.util.Collections.singletonMap("Authorization", "Bearer " + token);
+    }
+
+    /** A small picture of an image on a drive, or null if the Pi cannot make one. */
+    byte[] thumbnail(String path) throws IOException {
+        HttpURLConnection c = open("GET", "/api/thumb?path=" + encode(path));
+        try {
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                copy(in, out, total -> {
+                    if (total > 2_000_000) throw new IllegalStateException("not a thumbnail");
+                });
+            }
+            return out.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
     void download(String path, OutputStream out, LongConsumer progress) throws IOException {
         HttpURLConnection c = open("GET", "/api/file?path=" + encode(path));
         try {
