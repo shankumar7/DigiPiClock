@@ -487,7 +487,7 @@ final class FilesScreen {
         boolean on = selected.contains(e.path);
         ImageView v = app.ui.icon(on ? R.drawable.ic_check : R.drawable.ic_circle, on ? Ui.ON_ACCENT : Ui.INK);
         v.setPadding(app.dp(5), app.dp(5), app.dp(5), app.dp(5));
-        if (on) v.setBackground(app.ui.shape(Ui.ACCENT, 14));
+        v.setBackground(app.ui.shape(on ? Ui.ACCENT : 0x880C1310, 14));
         return v;
     }
 
@@ -644,7 +644,10 @@ final class FilesScreen {
     private void select(boolean on) {
         selecting = on;
         if (!on) selected.clear();
-        searching &= !on;
+        if (on) { // the box goes away, so its filter must too
+            searching = false;
+            search = "";
+        }
         redraw();
     }
 
@@ -698,7 +701,8 @@ final class FilesScreen {
         if (!files.isEmpty()) {
             labels.add("Save to phone");
             does.add(() -> {
-                for (Entry e : files) download(e.path, e.name, e.size);
+                if (files.size() == 1) download(files.get(0).path, files.get(0).name, files.get(0).size);
+                else downloadAll(files);
             });
             labels.add(files.size() == 1 ? "Suggest a name" : "Suggest names");
             does.add(() -> suggest(filePaths, false));
@@ -1015,26 +1019,66 @@ final class FilesScreen {
         final Api from = app.api;
         final MainActivity.Transfer shown = app.new Transfer("Downloading " + name).cancellable();
         app.background(() -> {
-            Uri target = null;
             try {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DigiPi");
-                values.put(MediaStore.Downloads.IS_PENDING, 1);
-                target = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                try (OutputStream out = app.getContentResolver().openOutputStream(target)) {
-                    from.download(path, out, done -> shown.at(done, bytes));
-                }
-                values.clear();
-                values.put(MediaStore.Downloads.IS_PENDING, 0);
-                app.getContentResolver().update(target, values, null, null);
-                Uri saved = target;
+                Uri saved = save(from, path, name, done -> shown.at(done, bytes));
                 shown.finish("Saved " + name + ". Tap to open.", () -> open(saved, name));
             } catch (Exception e) {
-                if (target != null) app.getContentResolver().delete(target, null, null);
                 shown.finish(e instanceof MainActivity.Cancelled ? "Download stopped" : "Download failed: " + MainActivity.reason(e), null);
             }
         });
+    }
+
+    /** One after another, behind one progress card. */
+    private void downloadAll(List<Entry> files) {
+        final Api from = app.api;
+        final MainActivity.Transfer shown = app.new Transfer("Downloading " + files.size() + " files").cancellable();
+        long sum = 0;
+        for (Entry e : files) sum += e.size;
+        final long everything = sum;
+        app.background(() -> {
+            int saved = 0;
+            long before = 0;
+            String problem = null;
+            try {
+                for (Entry e : files) {
+                    final long done = before;
+                    try {
+                        save(from, e.path, e.name, n -> shown.at(done + n, everything));
+                        saved++;
+                    } catch (MainActivity.Cancelled stopped) {
+                        throw stopped;
+                    } catch (Exception failed) {
+                        problem = e.name + ": " + MainActivity.reason(failed);
+                    }
+                    before += e.size;
+                }
+                shown.finish(problem == null ? "Saved " + saved + " files to Downloads/DigiPi"
+                        : saved + " of " + files.size() + " saved. " + problem, null);
+            } catch (MainActivity.Cancelled stopped) {
+                shown.finish("Stopped after " + saved + " of " + files.size(), null);
+            }
+        });
+    }
+
+    /** Into Downloads/DigiPi; a file that does not arrive whole is removed. */
+    private Uri save(Api from, String path, String name, java.util.function.LongConsumer progress) throws Exception {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DigiPi");
+        values.put(MediaStore.Downloads.IS_PENDING, 1);
+        Uri target = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        try {
+            try (OutputStream out = app.getContentResolver().openOutputStream(target)) {
+                from.download(path, out, progress);
+            }
+            values.clear();
+            values.put(MediaStore.Downloads.IS_PENDING, 0);
+            app.getContentResolver().update(target, values, null, null);
+            return target;
+        } catch (Exception e) {
+            if (target != null) app.getContentResolver().delete(target, null, null);
+            throw e;
+        }
     }
 
     private void open(Uri uri, String name) {
