@@ -44,7 +44,7 @@ class NoModel(Exception):
 
 def clean(text, ext):
     """A model's answer is untrusted: one plain file name that every drive and phone accepts, or ''."""
-    line = next((l for l in str(text).splitlines() if l.strip()), '')
+    line = next((l for l in str(text or '').splitlines() if l.strip()), '')
     line = re.sub(r'^\s*(file ?name|name|title)\s*:', '', line, flags=re.I)
     line = ''.join(c if c.isprintable() else ' ' for c in line)
     line = ' '.join(re.sub(r'[/\\:*?"<>|`#]', ' ', line).split()).strip(" .'_-")
@@ -134,7 +134,7 @@ def post(model, content, secret, timeout):
     request = urllib.request.Request(API + 'chat/completions', body, {
         'Authorization': 'Bearer ' + secret, 'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=timeout) as r:
-        return json.loads(r.read(200_000))['choices'][0]['message']['content']
+        return json.loads(r.read(200_000))['choices'][0]['message']['content'] or ''  # null when cut off
 
 
 def ask(content, ext, send=post):
@@ -221,8 +221,10 @@ def save_key():
     try:
         request = urllib.request.Request(API + 'key', headers={'Authorization': 'Bearer ' + secret})
         urllib.request.urlopen(request, timeout=20).close()
-    except urllib.error.HTTPError:
-        sys.exit('OpenRouter did not accept that key. Nothing was saved.')
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            sys.exit('OpenRouter did not accept that key. Nothing was saved.')
+        sys.exit(f'OpenRouter answered {e.code}. Nothing was saved; try again later.')
     except OSError:
         sys.exit('OpenRouter could not be reached. Nothing was saved.')
     os.makedirs(DIR, mode=0o700, exist_ok=True)
@@ -236,6 +238,7 @@ def selftest():
     global KEY, SETTINGS
     saved = KEY, SETTINGS
     assert clean('File name: "Electricity bill / May?.pdf"\nbecause', '.pdf') == 'Electricity bill May'
+    assert clean(None, '.pdf') == ''
     assert clean('../../.ssh/id', '') == 'ssh id' and clean('\x00\n', '.txt') == '' and clean('...', '') == ''
     assert len(clean('é' * 200, '.txt').encode()) <= 180
     with tempfile.TemporaryDirectory() as top:
