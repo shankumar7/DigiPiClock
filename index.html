@@ -6,12 +6,15 @@
     <title>DigiPi Clock</title>
     <link rel="icon" href="data:,">
     <style>
+        /* Bottle green, ivory and brass, as in the phone app. Shape scale: controls round, panels 20, small things 12. */
         :root {
-            --ink: #f4f6f8; --soft: #b6c0cc; --ground: #090c10; --surface: #151b23; --raise: #232c38;
-            --line: #2a3441; --accent: #8fd6ff; --on-accent: #06131c; --ok: #5fe0a0; --warn: #ffc54d; --bad: #ff7a70;
-            --edge: 20px; --gap: 12px; --r: 16px; --r-big: 22px;
+            --ink: #f2ede1; --soft: #aeb6ab; --ground: #0c1310; --surface: #131c18; --raise: #1f2b24;
+            --line: #2b3a32; --hair: rgba(201, 170, 113, .2); --accent: #c9aa71; --on-accent: #171207;
+            --ok: #93bf9c; --warn: #dfa35a; --bad: #d9806b;
+            --rail: 96px; --edge: 16px; --gap: 12px; --r: 26px; --panel: 20px;
             --ease: cubic-bezier(.23, 1, .32, 1); --fast: 140ms; --med: 220ms; --slow: 420ms;
             --digits: 'URW Gothic', 'Century Gothic', Futura, sans-serif;
+            --serif: P052, 'Palatino Linotype', Palatino, 'Book Antiqua', serif;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none;
             -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
@@ -22,55 +25,55 @@
         button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
         [hidden] { display: none !important; }
 
-        /* The photo is the clock face. Detail views dim it almost out; no blur, to spare a fanless Pi. */
+        /* The photo is the clock face. Detail views cover it; no blur, to spare a fanless Pi. */
         #wallpaper-container, #scrim, #veil { position: fixed; inset: 0; }
-        .wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2s ease; }
-        .wallpaper.active { opacity: 1; }
+        .wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0;
+            transform: scale(1.06); transition: opacity 1.6s var(--ease), transform 9s var(--ease); }
+        .wallpaper.active { opacity: 1; transform: scale(1); } /* a new photo settles from a slight zoom, once */
         .wallpaper:not([src]), .wallpaper[src=""] { visibility: hidden; }
-        #scrim { background: linear-gradient(to top, rgba(5, 8, 12, .86), rgba(5, 8, 12, .5) 55%, rgba(5, 8, 12, .2) 85%); }
+        #scrim { background: linear-gradient(to top, rgba(8, 14, 11, .9), rgba(8, 14, 11, .5) 55%, rgba(8, 14, 11, .15) 85%); }
         #veil { background: var(--ground); opacity: 0; transition: opacity var(--med) var(--ease); }
-        body.detail #veil { opacity: .92; }
+        body.detail #veil { opacity: .96; }
 
         #ui-layer { position: relative; height: 100%; }
-        header { position: absolute; inset: 0 0 auto 0; height: 60px; padding: 0 var(--edge); display: flex; align-items: center; justify-content: space-between;
+        header { position: absolute; top: 0; left: var(--rail); right: var(--edge); height: 60px; display: flex; align-items: center; justify-content: space-between;
             opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity var(--med) var(--ease), transform var(--med) var(--ease); }
         body.detail header { opacity: 1; transform: none; }
-        #title { font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; }
+        #title { font: 400 2.1rem var(--serif); }
         #now { display: flex; align-items: baseline; gap: 12px; color: var(--soft); font-size: 1.05rem; }
-        #mini-time { font: 600 1.75rem var(--digits); color: var(--ink); }
+        #mini-time { font: 600 1.6rem var(--digits); color: var(--ink); }
 
-        main { position: absolute; inset: 60px 0 88px 0; }  /* dock 66 + 10 below + 12 above */
-        .view { position: absolute; inset: 0; display: none; flex-direction: column; padding: 0 var(--edge); }
-        .view.on { display: flex; animation: arrive var(--med) var(--ease); }
-        @keyframes arrive { from { opacity: 0; transform: translateX(var(--from, 20px)); } }
+        main { position: absolute; inset: 60px var(--edge) 12px var(--rail); transition: transform var(--med) var(--ease); }
+        body.dragging main { transition: none; } /* the page follows the finger while swiping, then settles */
+        .view { position: absolute; inset: 0; display: none; flex-direction: column; }
+        .view.on { display: flex; }
 
-        /* Dock: always there on detail views; on the clock it appears when you tap.
-           The icon carries the selection (a capsule behind it), the label stays readable underneath. */
-        #dock { position: absolute; left: var(--edge); right: var(--edge); bottom: 10px; height: 66px; display: grid; grid-template-columns: repeat(7, 1fr);
-            background: var(--surface); border-radius: 24px; z-index: 3; text-shadow: none;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 0 0 1px var(--line), 0 14px 28px -12px rgba(0, 0, 0, .75);
+        /* A rail down the left edge: seven places, one under the other. On the clock it appears when you tap. */
+        #dock { position: absolute; left: 0; top: 0; bottom: 0; width: 80px; display: grid; grid-template-rows: repeat(7, 1fr);
+            background: var(--surface); border-right: 1px solid var(--hair); z-index: 3;
             transition: transform 320ms var(--ease), opacity 220ms var(--ease), visibility 0s; }
-        body:not(.detail):not(.dock-open) #dock { transform: translateY(90px) scale(.96); opacity: 0; visibility: hidden;
+        body:not(.detail):not(.dock-open) #dock { transform: translateX(-80px); opacity: 0; visibility: hidden;
             transition: transform 220ms var(--ease), opacity 180ms var(--ease), visibility 0s 220ms; }
-        #ink { position: absolute; top: 7px; left: 0; width: calc(100% / 7); height: 32px; display: flex; justify-content: center; pointer-events: none; transition: transform 340ms var(--ease); }
-        #ink::after { content: ''; width: 60px; height: 32px; border-radius: 16px; background: var(--accent); }
-        .tab { position: relative; z-index: 1; display: grid; grid-template-rows: 32px 16px; row-gap: 3px; justify-items: center; align-content: center;
-            color: var(--soft); font-size: .78rem; font-weight: 500; letter-spacing: .01em; border-radius: 20px; }
-        .tab svg { align-self: center; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+        #ink { position: absolute; top: 0; left: 0; width: 100%; height: calc(100% / 7); display: flex; justify-content: center; align-items: center; pointer-events: none; transition: transform 340ms var(--ease); }
+        #ink::after { content: ''; width: 56px; height: 30px; margin-bottom: 20px; border-radius: 15px; background: var(--accent); }
+        .tab { position: relative; z-index: 1; display: grid; grid-template-rows: 30px 15px; row-gap: 3px; justify-items: center; align-content: center;
+            color: var(--soft); font-size: .76rem; font-weight: 500; }
+        .tab svg { align-self: center; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
             transition: transform var(--fast) var(--ease), color var(--med) var(--ease); }
-        .tab span { line-height: 16px; transition: color var(--med) var(--ease); }
+        .tab span { line-height: 15px; }
         .tab.on { color: var(--ink); font-weight: 700; }
-        .tab.on svg { color: var(--on-accent); stroke-width: 2.3; animation: settle 340ms var(--ease); }
-        @keyframes settle { 40% { transform: scale(1.16); } }
+        .tab.on svg { color: var(--on-accent); stroke-width: 2.3; }
         .tab:active svg { transform: scale(.82); }
         .tab:focus-visible { outline: 3px solid var(--warn); outline-offset: -3px; }
         /* Screen is a setting, not a place: a hairline sets it apart. */
-        #screen-button::before { content: ''; position: absolute; left: 0; top: 18px; bottom: 18px; width: 1px; background: var(--line); }
+        #screen-button::before { content: ''; position: absolute; top: 0; left: 18px; right: 18px; height: 1px; background: var(--line); }
 
         /* Clock */
-        #view-clock { top: -60px; bottom: -88px; justify-content: flex-end; padding: 0 32px 32px; gap: 28px; text-shadow: 0 3px 24px rgba(0, 0, 0, .6); transition: transform 260ms var(--ease); }
-        body.dock-open:not(.detail) #view-clock { transform: translateY(-60px); }
-        #date { font-size: 2rem; font-weight: 500; letter-spacing: -.01em; line-height: 1.2; margin-left: 8px; }
+        #view-clock { top: -60px; bottom: -12px; left: calc(-1 * var(--rail)); right: calc(-1 * var(--edge)); justify-content: flex-end; padding: 0 36px 34px; gap: 22px;
+            text-shadow: 0 3px 24px rgba(0, 0, 0, .6); transition: transform 260ms var(--ease); }
+        body.dock-open:not(.detail) #view-clock { transform: translateX(72px); }
+        body.dock-open:not(.detail) #running { transform: translateX(-72px); } /* stays on screen */
+        #date { font: 400 2.3rem/1.2 var(--serif); margin-left: 8px; }
         #time-row { display: flex; align-items: flex-end; gap: 20px; font-family: var(--digits); }
         /* URW Gothic digits are .75em tall; with line-height 1 a .76em box holds them exactly, with nothing spilling up. */
         #clock { font-size: 208px; font-weight: 600; line-height: 1; height: .76em; letter-spacing: -.02em; }
@@ -79,9 +82,8 @@
         #side { height: 158px; display: flex; flex-direction: column; justify-content: space-between; }
         #ampm { font-size: 46px; font-weight: 600; line-height: 1; height: .76em; color: var(--accent); }
         #seconds { font-size: 66px; line-height: 1; height: .76em; color: var(--soft); }
-        #running { position: absolute; top: 20px; right: 20px; min-height: 52px; padding: 0 18px; display: flex; align-items: center; gap: 10px;
-            background: var(--surface); border-radius: var(--r); font: 600 1.5rem var(--digits); text-shadow: none; }
-        #running::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+        #running { position: absolute; top: 20px; right: 20px; min-height: 52px; padding: 0 22px; display: flex; align-items: center;
+            background: var(--surface); border: 1px solid var(--hair); border-radius: var(--r); font: 600 1.5rem var(--digits); color: var(--accent); text-shadow: none; }
 
         /* Shared controls */
         .btn { font-size: 1.05rem; font-weight: 600; background: var(--raise); border-radius: var(--r); min-width: 76px; min-height: 52px; padding: 0 20px;
@@ -89,228 +91,177 @@
         .btn.main, .btn.on { background: var(--accent); color: var(--on-accent); }
         .btn:active, .tick:active svg, .level:active, #running:active { transform: scale(.95); }
         .buttons { display: flex; justify-content: center; gap: 10px; }
-        .segmented { display: flex; gap: 4px; padding: 4px; background: var(--surface); border-radius: var(--r-big); }
-        .segmented .btn { background: none; min-height: 44px; }
-        .segmented .btn.on { background: var(--accent); }
+        .segmented { position: relative; display: flex; gap: 4px; padding: 4px; background: var(--raise); border-radius: 30px; }
+        .segmented .btn { position: relative; z-index: 1; background: none; min-height: 44px; }
+        .segmented .btn.on { background: none; }
+        /* the highlight slides to the choice */
+        .segmented .glide { position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; border-radius: var(--r); background: var(--accent); transition: transform var(--med) var(--ease), width var(--med) var(--ease); }
         .bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
         .bar i { position: absolute; inset: 0; background: currentColor; transform-origin: left; }
         .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
-        .dot { width: 11px; height: 11px; border-radius: 50%; background: currentColor; flex: none; }
+        .list, #fan, #tv, #desk, #heat, #facts, #services, .drive, .setting { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--panel); }
 
         /* Tasks */
-        #agenda { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: var(--edge); }
-        .list { min-width: 0; overflow: hidden; }
-        .list + .list { border-left: 1px solid var(--line); padding-left: 20px; }
-        .list h2 { font-size: .95rem; font-weight: 600; color: var(--soft); height: 28px; }
+        #agenda { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: var(--gap); }
+        .list { min-width: 0; overflow: hidden; padding: 12px 14px; }
+        .list h2 { font: 400 1.25rem var(--serif); height: 34px; padding-left: 2px; }
         .list ul { list-style: none; }
-        .list li { height: 50px; display: grid; align-content: center; column-gap: 12px; grid-template-rows: auto auto; }
-        .list li b { font-size: 1.08rem; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
-        .list li small { font-size: .88rem; color: var(--soft); }
+        .list li { height: 52px; display: grid; align-content: center; column-gap: 12px; grid-template-rows: auto auto; }
+        .list li + li:not(.more):not(.note) { border-top: 1px solid var(--line); }
+        .list li b { font-size: 1.05rem; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+        .list li small { font-size: .86rem; color: var(--soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         .list li small.bad { color: var(--bad); font-weight: 600; } .list li small.warn { color: var(--warn); font-weight: 600; }
-        li.event { grid-template-columns: 44px minmax(0, 1fr); }
-        .day { grid-row: 1 / 3; align-self: center; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 42px; background: var(--surface); border-radius: 12px; line-height: 1.05; }
-        .day b { font: 600 1.2rem var(--digits); } .day small { font-size: .72rem !important; }
-        li.task { grid-template-columns: 44px minmax(0, 1fr); }
+        li.event, li.task { grid-template-columns: 44px minmax(0, 1fr); }
+        .day { grid-row: 1 / 3; align-self: center; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 40px; background: var(--raise); border-radius: 12px; line-height: 1.05; }
+        .day b { font: 600 1.2rem var(--digits); color: var(--accent); } .day small { font-size: .72rem !important; }
         .tick { grid-row: 1 / 3; align-self: center; width: 44px; height: 44px; display: grid; place-items: center; color: var(--on-accent); }
-        .tick svg { width: 30px; height: 30px; border: 2px solid var(--soft); border-radius: 50%; transition: background-color var(--fast), transform var(--fast) var(--ease); }
+        .tick svg { width: 28px; height: 28px; border: 2px solid var(--soft); border-radius: 50%; transition: background-color var(--fast), transform var(--fast) var(--ease); }
         .tick path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; transition: stroke-dashoffset 260ms var(--ease); }
+        .task { transition: opacity var(--med) var(--ease); }
+        .task.done { opacity: .72; }
         .task.done .tick svg { background: var(--ok); border-color: var(--ok); }
         .task.done .tick path { stroke-dashoffset: 0; }
         .task.done b { text-decoration: line-through; color: var(--soft); }
         .list li.note { display: block; height: auto; padding: 8px 0; font-size: 1.05rem; line-height: 1.45; color: var(--soft); }
         .list li.more { display: block; height: 22px; font-size: .88rem; color: var(--soft); }
-        #synced { height: 22px; flex: none; text-align: center; font-size: .85rem; color: var(--soft); }
+        #synced { height: 20px; line-height: 20px; margin-top: 6px; flex: none; text-align: center; font-size: .85rem; color: var(--soft); }
         #synced.warn { color: var(--warn); font-weight: 600; }
 
         /* Home */
         #rooms { display: flex; justify-content: space-between; align-items: center; }
         .scenes { display: flex; gap: 8px; }
-        #fan, #tv, #desk { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: var(--gap); background: var(--surface); border-radius: var(--r-big); padding: 12px 18px 4px; }
-        #fan h2, #tv h2, #desk h2 { font-size: 1.1rem; font-weight: 600; display: flex; justify-content: space-between; }
-        #fan h2 span, #tv h2 span, #desk h2 span { color: var(--accent); }
+        #fan, #tv, #desk { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: var(--gap); padding: 12px 18px 6px; }
+        #fan h2, #tv h2, #desk h2 { font: 400 1.25rem var(--serif); display: flex; justify-content: space-between; align-items: center; }
+        #fan h2 span, #tv h2 span, #desk h2 span { font: 700 1.1rem Inter, sans-serif; color: var(--accent); }
         #sources { flex: 1; display: flex; gap: var(--gap); padding: var(--gap) 0; min-height: 0; }
         #sources .btn { flex: 1; font-size: 1.5rem; min-height: 0; }
         /* Drag or tap: the bar follows the finger at once, the monitor catches up. */
         .level-row { display: grid; grid-template-columns: 104px 1fr 62px; align-items: center; gap: var(--gap); font-weight: 600; }
-        .level-row + .level-row { margin-top: 8px; }
-        .slider { position: relative; height: 48px; border-radius: var(--r); background: var(--raise); overflow: hidden; cursor: pointer; }
-        .slider i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); pointer-events: none; }
+        .level-row + .level-row { margin-top: 10px; }
+        .slider { position: relative; height: 56px; border-radius: var(--r); background: var(--raise); overflow: hidden; cursor: pointer; }
+        .slider i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); pointer-events: none; transition: transform var(--fast) var(--ease); }
+        .slider:active i { transition: none; }
         .slider:focus-visible { outline: 3px solid var(--warn); }
         .level-row output { text-align: right; font: 600 1.35rem var(--digits); }
-        #fan-body { flex: 1; display: flex; gap: 18px; padding-top: 10px; min-height: 0; }
-        #fan-keys { display: flex; flex-direction: column; gap: 8px; width: 156px; }
+        #fan-body { flex: 1; display: flex; gap: 18px; padding-top: 12px; min-height: 0; }
+        #fan-keys { display: flex; flex-direction: column; gap: 10px; width: 150px; }
         #fan-keys .btn { flex: 1; }
-        /* Six rising columns: the height says the speed before the number does. */
+        /* Six rising columns: the height says the speed before the number does. They fill one after another. */
         #speeds { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-        .level { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; font: 600 1.5rem var(--digits); transition: transform var(--fast) var(--ease); }
-        .level::before, .level::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); border-radius: 12px; background: var(--raise); }
+        .level { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; font: 600 1.5rem var(--digits); transition: transform var(--fast) var(--ease); }
+        .level::before, .level::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); border-radius: 14px; background: var(--raise); }
         .level::after { background: var(--accent); transform: scaleY(0); transform-origin: bottom; transition: transform 260ms var(--ease); }
         .level.lit::after { transform: scaleY(1); }
+        .level:nth-child(2)::after { transition-delay: 25ms; } .level:nth-child(3)::after { transition-delay: 50ms; }
+        .level:nth-child(4)::after { transition-delay: 75ms; } .level:nth-child(5)::after { transition-delay: 100ms; } .level:nth-child(6)::after { transition-delay: 125ms; }
         .level span { position: relative; z-index: 1; }
         .level.lit { color: var(--on-accent); }
         #fan-note, #tv-note, #desk-note { height: 22px; flex: none; text-align: center; color: var(--soft); font-size: .88rem; line-height: 22px; white-space: nowrap; overflow: hidden; }
-        #remote { flex: 1; display: flex; gap: 20px; align-items: center; min-height: 0; }
+        #remote { flex: 1; display: flex; gap: 18px; align-items: center; min-height: 0; }
         #dpad { position: relative; width: 204px; height: 204px; flex: none; border-radius: 50%; background: var(--raise); }
         #dpad button { position: absolute; width: 68px; height: 68px; display: grid; place-items: center; border-radius: 50%; transition: background-color var(--fast); }
         #dpad button:active { background: var(--line); }
-        #dpad svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+        #dpad svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--fast) var(--ease); }
+        #dpad button:active svg { transform: scale(.86); }
         #dpad .up { left: 68px; top: 0; } #dpad .down { left: 68px; bottom: 0; } #dpad .left { left: 0; top: 68px; } #dpad .right { right: 0; top: 68px; }
-        #dpad .ok-key { left: 66px; top: 66px; width: 72px; height: 72px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 1.1rem; }
+        #dpad .ok-key { left: 66px; top: 66px; width: 72px; height: 72px; background: var(--accent); color: var(--on-accent); font: 700 1.2rem var(--serif); }
         #dpad .ok-key:active { background: var(--ink); }
-        .keys { flex: 1; display: grid; grid-template-columns: repeat(12, 1fr); grid-auto-rows: 62px; gap: 8px; }
-        .keys .btn { grid-column: span 3; min-width: 0; padding: 0 4px; font-size: .98rem; }
+        .keys { flex: 1; display: grid; grid-template-columns: repeat(12, 1fr); grid-auto-rows: 66px; gap: 8px; }
+        .keys .btn { grid-column: span 3; min-width: 0; padding: 0 4px; font-size: .96rem; }
         .keys .third { grid-column: span 4; }
 
         /* Timer */
         #view-timer { align-items: center; }
-        #readout { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding-top: 6px; }
-        #digits { font: 600 112px/1 var(--digits); height: .76em; letter-spacing: -.02em; }
-        #progress { width: 460px; height: 6px; color: var(--accent); }
+        #readout { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+        #digits { font: 600 140px/1 var(--digits); height: .76em; letter-spacing: -.02em; }
+        #progress { width: 480px; height: 6px; color: var(--accent); }
         #progress i { transition: transform 260ms linear; }
-        #phase { font-size: 1.05rem; color: var(--soft); height: 1.4em; }
-        #adjust { margin-bottom: var(--gap); } #adjust .btn { min-height: 44px; background: var(--surface); }
-        #actions { padding-bottom: 0; } #actions .btn { min-width: 150px; min-height: 50px; }
+        #phase { font: 400 1.2rem var(--serif); color: var(--soft); height: 1.4em; }
+        #adjust { margin-bottom: var(--gap); } #adjust .btn { min-height: 46px; }
+        #actions .btn { min-width: 160px; min-height: 56px; }
 
-        /* Screen settings */
-        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-        .setting { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--r); padding: 3px 6px 3px 20px; height: 56px; font-size: 1.08rem; font-weight: 600; }
+        /* Screen settings: real switches, and night settings recede while night mode is off */
+        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+        .setting { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; height: 64px; font-size: 1.08rem; font-weight: 600; }
         .setting .btn { min-height: 48px; min-width: 60px; }
         #schedule { margin-right: auto; margin-left: var(--edge); }
         #away { margin-left: var(--edge); }
-        .stepper { display: flex; align-items: center; gap: 6px; }
-        .stepper output { min-width: 108px; text-align: center; font: 600 1.25rem var(--digits); }
-        #screen-note { text-align: center; color: var(--soft); font-size: .85rem; height: 1.2em; }
-
-        /* Storage: each drive is a vessel that fills as it does. */
-        #drives { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
-        #drives[data-count="0"], #drives[data-count="1"] { grid-template-columns: 1fr; }
-        #drives[data-count="3"] { grid-template-columns: 1fr 1fr 1fr; }
-        #drives[data-count="3"] .free { font-size: 2rem; white-space: normal; } #drives[data-count="3"] .free small { display: block; } #drives[data-count="3"] .drive { padding: 16px; } #drives[data-count="3"] h2, #drives[data-count="3"] .state { font-size: .95rem; }
-        #drives[data-count="4"] .drive { padding: 10px 16px; } #drives[data-count="4"] .free { font-size: 1.8rem; } #drives[data-count="4"] .meta { display: none; }
-        .empty { align-self: center; text-align: center; font-size: 1.15rem; color: var(--soft); }
-        .drive { position: relative; overflow: hidden; background: var(--surface); border-radius: var(--r-big); padding: 18px 22px; display: flex; flex-direction: column; }
-        .drive.out { background: none; border: 2px dashed var(--line); }
-        .fill { position: absolute; inset: 0; transform-origin: bottom; background: currentColor; opacity: .26; }
-        .view.on .fill { animation: pour 600ms var(--ease); }
-        @keyframes pour { from { transform: scaleY(0); } }
-        .drive > :not(.fill) { position: relative; }
-        .drive h2 { font-size: 1.5rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
-        .state { display: inline-flex; align-items: center; gap: 8px; font-size: .95rem; font-weight: 600; }
-        .free { margin-top: auto; font: 600 3.4rem/1.05 var(--digits); white-space: nowrap; }
-        .free small { font: 500 1rem Inter, sans-serif; color: var(--soft); }
-        .meta { font-size: .95rem; color: var(--soft); line-height: 1.5; margin-top: 8px; }
-        .help { font-size: 1.1rem; line-height: 1.5; margin-top: auto; color: var(--soft); }
-
-        /* System */
-        #system { flex: 1; display: grid; grid-template-columns: 270px 1fr; gap: var(--edge); min-height: 0; }
-        #heat { background: var(--surface); border-radius: var(--r-big); padding: 16px 20px; display: flex; flex-direction: column; justify-content: center; }
-        #heat h2, #facts dt { font-size: .95rem; font-weight: 500; color: var(--soft); }
-        #heat .big { font: 600 88px/1 var(--digits); margin: 8px 0 4px; }
-        #heat .bar { height: 10px; margin: 10px 0 6px; }
-        #heat .scale { display: flex; justify-content: space-between; font-size: .8rem; color: var(--soft); }
-        #heat .power { margin-top: 14px; font-size: 1.05rem; font-weight: 600; }
-        #facts { display: flex; flex-direction: column; }
-        #facts > div { flex: 1; display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 12px; }
-        #facts > div + div { border-top: 1px solid var(--line); }
-        #facts dd { font-size: 1.05rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
-        #facts dd .bar { flex: 1; color: var(--accent) !important; }
-        #system-bar { display: flex; gap: var(--gap); padding-top: var(--gap); }
-        #services { flex: 1; display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--r); padding: 0 18px; min-height: 52px; }
-        #services span { display: flex; align-items: center; gap: 8px; font-size: .98rem; font-weight: 600; }
-        #services b { font-weight: 500; color: var(--ink); }
-        #stale { position: fixed; left: var(--edge); right: var(--edge); bottom: 90px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; }
-
-        /* Overlays */
-        #power, #alarm { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 0 var(--edge); }
-        #power { z-index: 9; background: rgba(9, 12, 16, .97); }
-        #power.on, #alarm.on { display: flex; }
-        #power.on > * { animation: pop var(--med) var(--ease); }
-        @keyframes pop { from { opacity: 0; transform: scale(.96); } }
-        #power h2 { font-size: 2rem; }
-        #power p { font-size: 1.1rem; color: var(--soft); min-height: 1.5em; }
-        #alarm { z-index: 10; background: var(--ground); }
-        #alarm.on { animation: flash 1s steps(1) infinite; }
-        #alarm h2 { font-size: 3rem; }
-        #alarm .btn { min-width: 240px; min-height: 76px; font-size: 1.4rem; }
-        @keyframes flash { 50% { background: #5a4300; } }
-        /* Extra darkness below what the backlight can do. Touches pass through it. */
-        #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
-        #shade.off { pointer-events: auto; }
-
-        /* ---- One surface for every view ---- */
-        .list, #fan, #tv, #desk, #heat, #facts, #services, .drive, .setting, .segmented {
-            background: var(--surface); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(255, 255, 255, .05); }
-        .drive.out { background: none; box-shadow: none; }
-        .btn:not(.on):not(.main) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); }
-        .segmented .btn:not(.on):not(.main), .segmented .btn.on { box-shadow: none; }
-        /* tasks: two matching panels */
-        #agenda { gap: var(--gap); }
-        .list { border-radius: var(--r-big); padding: 10px 16px; }
-        .list + .list { border-left: 0; padding-left: 12px; }
-        .list h2 { height: 28px; padding-left: 2px; }
-        .list li { height: 46px; }
-        #synced { height: 20px; line-height: 20px; margin-top: 6px; }
-        .list li + li:not(.more):not(.note) { border-top: 1px solid rgba(255, 255, 255, .06); }
-        .day { background: var(--raise); height: 38px; }
-        .tick svg { width: 28px; height: 28px; }
-        /* home: the panel's name is quiet, its state speaks */
-        #fan h2, #tv h2, #desk h2 { color: var(--soft); font-weight: 500; align-items: center; }
-        #fan h2 span, #tv h2 span, #desk h2 span { font-weight: 700; font-size: 1.15rem; }
-        /* timer: the count sits in the middle of whatever controls the mode needs */
-        #adjust[hidden] { display: none !important; }
-        /* system */
-        #facts { border-radius: var(--r-big); padding: 2px 18px; }
-        #facts > div + div { border-top-color: rgba(255, 255, 255, .06); }
-        /* screen: real switches, and night settings recede while night mode is off */
-        .setting .btn.switch { background: none; box-shadow: none; color: transparent; font-size: 0; min-width: 68px; padding: 0; position: relative; }
+        .setting .btn.switch { background: none; color: transparent; font-size: 0; min-width: 68px; padding: 0; position: relative; }
         .switch::before { content: ''; position: absolute; left: 4px; top: 7px; width: 60px; height: 34px; border-radius: 17px; background: var(--line); transition: background-color var(--med) var(--ease); }
         .switch::after { content: ''; position: absolute; left: 8px; top: 11px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); transition: transform var(--med) var(--ease), background-color var(--med) var(--ease); }
         .switch.on::before { background: var(--accent); }
         .switch.on::after { transform: translateX(26px); background: var(--on-accent); }
         .night { transition: opacity var(--med) var(--ease); }
         #settings.no-night .night { opacity: .45; }
+        .stepper { display: flex; align-items: center; gap: 6px; }
+        .stepper output { min-width: 108px; text-align: center; font: 600 1.25rem var(--digits); }
+        #screen-note { text-align: center; color: var(--soft); font-size: .85rem; height: 1.2em; }
 
-        /* ---- Motion ---- */
-        /* A view arrives in two or three steps, in reading order. Never a long list of stagger. */
+        /* Storage: one wide panel per drive */
+        #drives { flex: 1; display: grid; grid-auto-rows: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+        .empty { align-self: center; text-align: center; font-size: 1.15rem; color: var(--soft); }
+        .drive { overflow: hidden; padding: 14px 22px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+        .drive.out { background: none; border: 2px dashed var(--line); }
+        .drive h2 { font: 400 1.5rem var(--serif); display: flex; justify-content: space-between; align-items: center; }
+        .state { font: 600 .95rem Inter, sans-serif; }
+        .free { font: 600 3.2rem/1.05 var(--digits); white-space: nowrap; }
+        .free small { font: 500 1rem Inter, sans-serif; color: var(--soft); }
+        .drive .bar { height: 10px; border-radius: 5px; flex: none; }
+        .drive .bar.ok { color: var(--accent); }
+        .view.on .drive .bar i { animation: pour 600ms var(--ease); }
+        @keyframes pour { from { transform: scaleX(0); } }
+        .meta { font-size: .92rem; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .help { font-size: 1.05rem; line-height: 1.45; color: var(--soft); }
+        #drives[data-count="3"] .drive, #drives[data-count="4"] .drive { gap: 4px; padding: 6px 20px; }
+        #drives[data-count="3"] .free, #drives[data-count="4"] .free { font-size: 1.7rem; }
+        #drives[data-count="3"] h2, #drives[data-count="4"] h2 { font-size: 1.15rem; }
+        #drives[data-count="4"] .meta { display: none; }
+
+        /* System */
+        #system { flex: 1; display: grid; grid-template-columns: 240px 1fr; gap: var(--gap); min-height: 0; }
+        #heat { padding: 16px 20px; display: flex; flex-direction: column; justify-content: center; }
+        #heat h2 { font: 400 1.2rem var(--serif); }
+        #heat .big { font: 600 88px/1 var(--digits); margin: 14px 0 8px; }
+        #heat .bar { height: 10px; margin: 10px 0 6px; }
+        #heat .scale { display: flex; justify-content: space-between; font-size: .76rem; color: var(--soft); white-space: nowrap; gap: 4px; }
+        #heat .power { margin-top: 18px; font-size: 1.05rem; font-weight: 600; }
+        #facts { display: flex; flex-direction: column; padding: 2px 18px; min-width: 0; }
+        #facts > div { flex: 1; display: grid; grid-template-columns: 86px minmax(0, 1fr); align-items: center; gap: 12px; }
+        #facts > div + div { border-top: 1px solid var(--line); }
+        #facts dt { font-size: .95rem; color: var(--soft); }
+        #facts dd { font-size: 1.05rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
+        #facts dd .bar { flex: 1; color: var(--accent) !important; }
+        #system-bar { display: flex; gap: var(--gap); padding-top: var(--gap); }
+        #services { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 18px; min-height: 56px; }
+        #services span { display: flex; flex-direction: column; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+        #services b { font-weight: 500; font-size: .8rem; color: var(--soft); }
+        #stale { position: fixed; left: var(--rail); right: var(--edge); bottom: 20px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; }
+
+        /* Overlays: they leave as smoothly as they arrive, faster. */
+        #power, #alarm { position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 0 var(--edge); }
+        #power { z-index: 9; display: flex; background: rgba(12, 19, 16, .97); opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
+        #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
+        #power.on > * { animation: pop var(--med) var(--ease); }
+        @keyframes pop { from { opacity: 0; transform: scale(.96); } }
+        #power h2 { font: 400 2.3rem var(--serif); }
+        #power p { font-size: 1.1rem; color: var(--soft); min-height: 1.5em; }
+        #alarm { z-index: 10; display: none; background: var(--ground); }
+        #alarm.on { display: flex; animation: flash 1s steps(1) infinite; }
+        #alarm h2 { font: 400 3rem var(--serif); }
+        #alarm .btn { min-width: 240px; min-height: 76px; border-radius: 38px; font-size: 1.4rem; }
+        @keyframes flash { 50% { background: #5a4300; } }
+        /* Extra darkness below what the backlight can do. Touches pass through it. */
+        #shade { position: fixed; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
+        #shade.off { pointer-events: auto; }
+
+        /* A view arrives in two or three steps, in reading order. */
         .view.on > *, .view.on #agenda > *, .view.on #system > *, .view.on #drives > * { animation: rise var(--slow) var(--ease) backwards; }
         .view.on > :nth-child(2), .view.on #agenda > :nth-child(2), .view.on #system > :nth-child(2), .view.on #drives > :nth-child(2) { animation-delay: 45ms; }
         .view.on > :nth-child(3), .view.on #drives > :nth-child(3) { animation-delay: 90ms; }
         .view.on > :nth-child(n+4) { animation-delay: 120ms; }
         #view-clock.on > * { animation-duration: 600ms; }
-        #running { animation: none; }
+        #running { animation: none !important; }
         @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-        /* The page follows the finger while swiping, then settles. */
-        main { transition: transform var(--med) var(--ease); }
-        body.dragging main { transition: none; }
-        /* A new photo settles from a slight zoom, once. */
-        .wallpaper { transform: scale(1.06); transition: opacity 1.6s var(--ease), transform 9s var(--ease); }
-        .wallpaper.active { transform: scale(1); }
-        /* Segmented controls: the highlight slides to the choice. */
-        .segmented { position: relative; }
-        .segmented .btn { position: relative; z-index: 1; }
-        .segmented .btn.on { background: none; }
-        .segmented .glide { position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; border-radius: var(--r); background: var(--accent); transition: transform var(--med) var(--ease), width var(--med) var(--ease); }
-        /* Fan columns fill one after another. */
-        .level:nth-child(2)::after { transition-delay: 25ms; } .level:nth-child(3)::after { transition-delay: 50ms; }
-        .level:nth-child(4)::after { transition-delay: 75ms; } .level:nth-child(5)::after { transition-delay: 100ms; } .level:nth-child(6)::after { transition-delay: 125ms; }
-        .slider i { transition: transform var(--fast) var(--ease); }
-        .slider:active i { transition: none; }
-        .task { transition: opacity var(--med) var(--ease); }
-        .task.done { opacity: .72; }
-        #dpad button:active svg { transform: scale(.86); }
-        #dpad svg { transition: transform var(--fast) var(--ease); }
-        /* Overlays leave as smoothly as they arrive, faster. */
-        #power { display: flex; opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
-        #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
-
-        /* ---- Bottle green, ivory and brass everywhere except the clock face, as in the phone app ---- */
-        body.detail, #power, #alarm {
-            --ink: #f2ede1; --soft: #aeb6ab; --ground: #0c1310; --surface: #151f1a; --raise: #212e27;
-            --line: #31423a; --accent: #c9aa71; --on-accent: #171207; --ok: #93bf9c; --warn: #dfa35a; --bad: #d9806b; color: var(--ink); }
-        body.detail :is(.list, #fan, #tv, #desk, #heat, #facts, #services, .drive:not(.out), .setting, .segmented) { box-shadow: 0 0 0 1px rgba(201, 170, 113, .18); }
-        body.detail #dock { box-shadow: 0 0 0 1px rgba(201, 170, 113, .24), 0 14px 28px -12px rgba(0, 0, 0, .75); }
-        body.detail :is(.list li + li:not(.more):not(.note), #facts > div + div) { border-top-color: rgba(201, 170, 113, .14); }
-        #power { background: rgba(12, 19, 16, .97); }
 
         @media (prefers-reduced-motion: reduce) {
             .wallpaper { transform: none !important; }
@@ -601,7 +552,7 @@
                 b.classList.toggle('on', on);
                 b.toggleAttribute('aria-current', on);
             });
-            document.getElementById('ink').style.transform = `translateX(${order.indexOf(name) * 100}%)`;
+            document.getElementById('ink').style.transform = `translateY(${order.indexOf(name) * 100}%)`;
             armReturn();
             if (name === 'tasks') loadAgenda();
             else if (name === 'home') loadHome();
@@ -654,12 +605,12 @@
 
             setHTML('drives', s.drives.map(d => {
                 const [level, text] = driveState(d);
-                const title = `<h2>${d.name}<span class="state ${level}"><i class="dot"></i>${text}</span></h2>`;
+                const title = `<h2>${d.name}<span class="state ${level}">${text}</span></h2>`;
                 if (!d.mounted) return `<article class="drive out">${title}<p class="help">${help[text]}</p></article>`;
                 const full = Math.min(100, Math.max(0, d.percent));
-                return `<article class="drive"><div class="fill ${level}" style="transform:scaleY(${full / 100})"></div>${title}
-                    <div class="free">${size(d.free)} <small>free</small></div>
-                    <p class="meta">${size(d.used)} of ${size(d.total)} used (${d.percent}%)<br>${esc(d.device)} &middot; ${esc(d.fstype)}</p></article>`;
+                return `<article class="drive">${title}
+                    <div class="free">${size(d.free)} <small>free</small></div>${bar(full, level)}
+                    <p class="meta">${size(d.used)} of ${size(d.total)} used (${d.percent}%) &middot; ${esc(d.device)} &middot; ${esc(d.fstype)}</p></article>`;
             }).join('') || '<p class="empty">No NAS drives are set up. See the README, section NAS.</p>');
             $('drives').dataset.count = Math.min(4, s.drives.length);
 
@@ -677,7 +628,7 @@
                 + fact('Internet', `<span class="${s.online === 'full' ? 'ok' : 'warn'}">${s.online === 'full' ? 'Online' : s.online === 'none' ? 'Offline' : 'Limited'}</span>`)
                 + fact('Uptime', `<span>${Math.floor(up / 86400)} d ${Math.floor(up / 3600) % 24} h ${Math.floor(up / 60) % 60} min</span>`);
 
-            $('services').innerHTML = s.services.map(x => `<span class="${x.level}"><i class="dot"></i><b>${x.name}</b>${x.level === 'ok' ? 'Running' : x.state === 'inactive' ? 'Stopped' : x.state === 'NeedsLogin' ? 'Needs sign-in' : esc(x.state)}</span>`).join('');
+            $('services').innerHTML = s.services.map(x => `<span class="${x.level}"><b>${x.name}</b>${x.level === 'ok' ? 'Running' : x.state === 'inactive' ? 'Stopped' : x.state === 'NeedsLogin' ? 'Needs sign-in' : esc(x.state)}</span>`).join('');
         }
 
         let busy = false, polled = 0;
@@ -715,7 +666,7 @@
         const clockTime = d => `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
         // shortcut: no scrolling on the touchscreen, so show what fits and count the rest.
         const fill = (rows, empty) => !rows.length ? `<li class="note">${empty}</li>`
-            : rows.length <= 5 ? rows.join('') : rows.slice(0, 5).join('') + `<li class="more">and ${rows.length - 5} more</li>`;
+            : rows.length <= 6 ? rows.join('') : rows.slice(0, 6).join('') + `<li class="more">and ${rows.length - 6} more</li>`;
 
         const taskItem = (t, note, level = '') => `<li class="task" data-id="${esc(t.id)}" data-list="${esc(t.listId)}">
             <button class="tick" aria-label="Mark done: ${esc(t.title)}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9"/></svg></button>

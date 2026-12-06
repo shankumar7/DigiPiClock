@@ -35,7 +35,7 @@ Everything beyond the clock is **optional**. Start with the clock and add what y
 | **Fan** | **TV** |
 | ![Fan speed as six rising columns](docs/screenshots/home.png) | ![TV remote with a direction pad and app buttons](docs/screenshots/tv.png) |
 | **Desk monitor** | **Storage** |
-| ![Monitor input buttons with brightness and volume bars](docs/screenshots/monitor.png) | ![Two drives drawn as vessels filled to their usage](docs/screenshots/storage.png) |
+| ![Monitor input buttons with brightness and volume bars](docs/screenshots/monitor.png) | ![Two drives with their free space and usage bars](docs/screenshots/storage.png) |
 | **System** | |
 | ![Temperature, network, memory, uptime and services](docs/screenshots/system.png) | |
 
@@ -46,7 +46,7 @@ Wallpaper photo by [Andrew Ridley on Unsplash](https://unsplash.com/photos/Kt5hR
 
 <table>
 <tr><th>Home</th><th>Files</th><th>Print</th></tr>
-<tr><td><img src="docs/screenshots/app-home.png" width="240" alt="App home with the time, drive usage rings and device shortcuts"></td><td><img src="docs/screenshots/app-files.png" width="240" alt="A folder of photos on a NAS drive as a grid of thumbnails, with search and sorting"></td><td><img src="docs/screenshots/app-print.png" width="240" alt="Printer status, ink levels, queue and a document preview"></td></tr>
+<tr><td><img src="docs/screenshots/app-home.png" width="240" alt="App home with the time, drive usage bars and device controls"></td><td><img src="docs/screenshots/app-files.png" width="240" alt="A folder of photos on a NAS drive as a grid of thumbnails, with search and sorting"></td><td><img src="docs/screenshots/app-print.png" width="240" alt="Printer status, ink levels, queue and a document preview"></td></tr>
 <tr><th>Fan</th><th>TV</th><th>Monitor</th></tr>
 <tr><td><img src="docs/screenshots/app-fan.png" width="240" alt="Fan speed as six rising columns"></td><td><img src="docs/screenshots/app-tv.png" width="240" alt="Round direction pad with volume and app buttons"></td><td><img src="docs/screenshots/app-monitor.png" width="240" alt="Input switch with brightness and volume sliders"></td></tr>
 <tr><td><img src="docs/screenshots/app-viewer.png" width="240" alt="A PDF from a NAS drive open inside the app"></td><td></td><td></td></tr>
@@ -242,8 +242,9 @@ A small native app for your phone, from anywhere:
 - **Settings:** the start screen, folder layout, sorting, previews and cache; the clock screen's brightness
   and night times.
 - **Speed and reliability:** a folder you have visited appears at once and refreshes behind; large photos
-  open as screen-sized copies (**Save** keeps the original) and the next one is fetched ahead; a download
-  that drops carries on where it stopped. Uploads do not resume.
+  open as screen-sized copies (**Save** keeps the original) and the next one is fetched ahead. Uploads and
+  downloads show speed and time left, can be cancelled, carry on where they stopped after a dropped
+  connection, and keep going with the screen off. A stopped upload resumes when you send the same file again.
 - **Remote:** fan, TV direction pad, monitor input, brightness and volume.
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
