@@ -123,6 +123,29 @@ def arguments(query):
     return command
 
 
+def plain_jpeg(path):
+    """A photo as a plain, upright, baseline JPEG no longer than A4 at 300 dpi, or None if it cannot be read.
+
+    Phone photos can carry extra data (HDR gain maps, depth, odd encodings) that some printers choke on.
+    """
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(path) as picture:
+            picture = ImageOps.exif_transpose(picture)
+            if picture.mode in ('RGBA', 'LA', 'P'):
+                flat = Image.new('RGB', picture.size, 'white')
+                flat.paste(picture.convert('RGBA'), mask=picture.convert('RGBA').split()[-1])
+                picture = flat
+            picture = picture.convert('RGB')
+            picture.thumbnail((3508, 3508))
+            out = tempfile.NamedTemporaryFile(suffix='.jpg')
+            picture.save(out, 'JPEG', quality=92, progressive=False, subsampling=0)
+            out.flush()
+            return out
+    except Exception:  # not an image after all, or no PIL: the original goes as it is
+        return None
+
+
 def submit(query, source, length, copy):
     """Queue the upload. {'error': None, 'job': id} or {'error': message}; ValueError for options not allowed."""
     name = os.path.basename(query['name'])[:80]
@@ -135,10 +158,13 @@ def submit(query, source, length, copy):
         copy(source, f, length)
         f.flush()
         command = ['lp', '-d', QUEUE, '-t', name] + arguments(query)
+        clean = plain_jpeg(f.name) if extension in ('.jpg', '.jpeg', '.png') else None
         try:
-            done = run(command + ['--', f.name], capture_output=True, text=True, timeout=60, env=dict(os.environ, LC_ALL='C'))
+            done = run(command + ['--', (clean or f).name], capture_output=True, text=True, timeout=60, env=dict(os.environ, LC_ALL='C'))
         except (OSError, subprocess.SubprocessError):
             return {'error': 'Printing is not set up on the Pi.'}
+    if clean:
+        clean.close()
     if done.returncode:
         return {'error': 'The Pi could not queue the job. Check the printer.'}
     found = re.search(rf'{QUEUE}-\d+', done.stdout or '')
@@ -161,6 +187,16 @@ def cancel(job):
 def selftest():
     global run, connect
     import io
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as top:
+        big = os.path.join(top, 'big.png')
+        Image.new('RGBA', (5000, 3000), (255, 0, 0, 128)).save(big)
+        out = plain_jpeg(big)
+        with Image.open(out.name) as made:
+            assert made.format == 'JPEG' and made.mode == 'RGB' and max(made.size) == 3508 and not made.info.get('progressive')
+        out.close()
+        open(os.path.join(top, 'x.jpg'), 'w').write('not an image')
+        assert plain_jpeg(os.path.join(top, 'x.jpg')) is None
     sent = []
     replies = {
         'lpoptions': 'PageSize/Media Size: *A4 4x6 Env10\ncupsPrintQuality/Quality: Draft *Normal High\nDuplex/Duplex: *None DuplexNoTumble\n',
