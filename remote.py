@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import desk_monitor
 import display
 import home
+import namer
 import printing
 import updater
 import tv
@@ -26,6 +27,7 @@ CODE_SECONDS, CODE_TRIES = 180, 5
 THUMBS = os.path.expanduser('~/.cache/digipi/thumbs')  # on the SD card: nothing is ever written to the drives to view them
 TRASH = '.digipi-trash'  # on each drive: deleting is a rename, so it is instant and can be undone
 SIDES = {'small': 320, 'large': 2048}  # a grid tile, or a full screen without sending a whole camera original
+_naming = threading.Lock()
 _thumbing = threading.Semaphore(3)  # a fanless Pi: two pictures at a time
 
 _status = lambda: {}
@@ -401,6 +403,20 @@ def erase(ident=None):
             shutil.rmtree(box_at(found)[1])
 
 
+def suggest(data):
+    """A suggested name for one file. Renaming stays a separate request that the phone's owner makes."""
+    path = data['path']
+    full = entry(path)
+    if os.path.islink(full) or not os.path.isfile(full):
+        raise ValueError(path)
+    if not _naming.acquire(timeout=5):
+        return {'name': None, 'note': 'The Pi is still naming another file.'}
+    try:
+        return namer.suggest(full, data.get('look') is True, lambda: thumbnail(path, 'large'))
+    finally:
+        _naming.release()
+
+
 def manage(data):
     action = data['action']
     if action == 'rename':
@@ -612,6 +628,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'error': printing.cancel(data['job'])})
         if path == '/api/screen':
             return self.reply(display.change(data))  # display.clean refuses anything but its own settings
+        if path == '/api/suggest':
+            return self.reply(suggest(data))
         if path == '/api/manage':
             return self.reply(manage(data))
         if path == '/api/restart':
@@ -761,6 +779,9 @@ def selftest():
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 200
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 409
             assert call('/api/restart', good, 'POST', b'{}')[0] == 400
+            assert call('/api/suggest', method='POST', body=b'{"path": "usb1/f.txt"}')[0] == 401
+            for bad in ('usb1', 'usb1/../cfg/t.json', 'usb1/escape'):
+                assert call('/api/suggest', good, 'POST', json.dumps({'path': bad}).encode())[0] == 400
             assert call('/api/update', good, 'POST', b'{}')[0] == 400 and call('/api/update', method='POST', body=b'{}')[0] == 401
             def ask(**data):
                 return call('/api/manage', good, 'POST', json.dumps(data).encode())[0]

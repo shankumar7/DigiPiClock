@@ -235,6 +235,14 @@ A small native app for your phone, from anywhere:
 
 - **Home:** time, drive space, Pi health and one-tap shortcuts.
 - **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. Upload, new folder, search and sort are there too, as are rename, move, copy (also between drives), multi-select and delete. Thumbnails need `python3-pil` on the Pi.
+- **Suggested names (optional):** after an upload, or from a file's menu, the Pi suggests a better name; you
+  edit it, accept it or skip. Nothing is renamed by itself. Photos and videos are named from the date inside
+  the file (or in its old name), read on the Pi. For documents (PDF, text, Office) the start of the text, and
+  for **Name by what is in it** a smaller copy of the picture, goes to a free model on
+  [OpenRouter](https://openrouter.ai), which may log or learn from it. Save your own key once on the Pi
+  with `python3 ~/DigiPiClock/namer.py key`. To pick other models, put `{"models": ["..."]}` in
+  `~/.config/digipi/namer.json`. Documents need `poppler-utils` for PDFs; scanned pages have no text to read.
+- **Progress in notifications:** transfers show their percentage and speed, and say when they have finished.
 - **Recycle bin:** deleting moves a file to `.digipi-trash` on the same drive, where it still uses space
   until you restore it or empty the bin. Moving works within one drive; between drives, copy and then delete.
 - **Share to the Pi:** choose **Upload to DigiPi** in the share menu of your gallery or any app, open a folder
@@ -435,6 +443,7 @@ if the phone is on a guest or isolated network.
 | `desk_monitor.py` | Desk monitor input and brightness |
 | `kiosk.sh` | Opens Chromium full screen |
 | `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
+| `namer.py` | Suggests file names for the app |
 | `updater.py` | Updates the Pi from this repository when the app asks |
 | `setup/` | Install scripts and `nas.conf.example` |
 
@@ -447,6 +456,7 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 | `~/.config/digipi/google.json` | Google sign-in |
 | `~/.config/digipi/tv-cert.pem`, `tv-key.pem` | TV pairing; the key lets its holder control the TV |
 | `~/.config/digipi/display.json` | Brightness settings |
+| `~/.config/digipi/openrouter.key` | Your OpenRouter key, readable only by you |
 
 ## Security
 
@@ -463,6 +473,8 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 - **Update the Pi** runs whatever is on this repository's `main` branch on your Pi. A paired phone can only
   start it, not choose the source, but anyone who can push to that repository controls an updated Pi: protect
   the GitHub account with two-factor sign-in.
+- Suggested names are the only time anything from a drive leaves your devices, and only after you allow it in
+  the app. A model's answer is treated as text: it is cleaned into a plain file name and shown to you first.
 - The kiosk browser runs without D-Bus, so it cannot pop up "Unlock keyring".
 - Wallpapers are loaded from `picsum.photos`.
 

@@ -356,6 +356,11 @@ final class Ui {
 
     /** A panel that rises from the bottom to ask one thing. */
     void sheet(String question, View extra, String yes, Runnable action) {
+        sheet(question, extra, "Cancel", null, yes, action);
+    }
+
+    /** Back or a tap outside only closes. With yes null there is just the other button. */
+    Dialog sheet(String question, View extra, String no, Runnable otherwise, String yes, Runnable action) {
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = column();
@@ -363,7 +368,11 @@ final class Ui {
         box.setBackground(framed(0xFF18231E, 22));
         box.addView(text(question, 18, INK, true));
         if (extra != null) gap(box, extra, 14);
-        gap(box, row(button("Cancel", false, dialog::dismiss), button(yes, true, () -> {
+        View refuse = button(no, false, () -> {
+            dialog.dismiss();
+            if (otherwise != null) otherwise.run();
+        });
+        gap(box, yes == null ? refuse : row(refuse, button(yes, true, () -> {
             dialog.dismiss();
             action.run();
         })), 20);
@@ -380,6 +389,7 @@ final class Ui {
         box.setTranslationY(dp(60));
         box.setAlpha(0f);
         box.animate().translationY(0).alpha(1f).setDuration(300).setInterpolator(EASE).start();
+        return dialog;
     }
 
     /** A panel of choices about one thing. */

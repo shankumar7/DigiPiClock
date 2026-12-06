@@ -475,6 +475,14 @@ final class FilesScreen {
         List<String> one = java.util.Collections.singletonList(e.path);
         labels.add("Rename");
         does.add(() -> rename(e));
+        if (!e.dir) {
+            labels.add("Suggest a name");
+            does.add(() -> suggest(java.util.Collections.singletonList(e.path), false));
+            if (Kind.of(e.name) == Kind.IMAGE) {
+                labels.add("Name by what is in it");
+                does.add(() -> suggest(java.util.Collections.singletonList(e.path), true));
+            }
+        }
         labels.add("Move to…");
         does.add(() -> carry(one, false));
         labels.add("Copy to…");
@@ -569,6 +577,78 @@ final class FilesScreen {
                 return;
             }
             change(java.util.Collections.singletonList(ask("rename", "path", e.path, "name", typed)), "Renaming");
+        });
+    }
+
+    // ---------------- suggested names ----------------
+
+    /** Asks the Pi about one file after another. Nothing is renamed without a tap on Rename. */
+    private void suggest(List<String> files, boolean look) {
+        boolean leaves = look;
+        for (String path : files) {
+            Kind kind = Kind.of(path);
+            leaves |= kind != Kind.IMAGE && kind != Kind.VIDEO;
+        }
+        if (!leaves || app.prefs.getBoolean("allowNaming", false)) {
+            next(new ArrayList<>(files), look);
+            return;
+        }
+        app.ui.sheet("Send to OpenRouter?", app.ui.text("To name a document, the Pi sends the start of its text to a free AI "
+                + "model, and to name a picture by what is in it, a smaller copy. Free models may keep or learn from what they "
+                + "get. Dates of photos and videos are read on the Pi.", 14, Ui.SOFT, false), "Allow", () -> {
+            app.prefs.edit().putBoolean("allowNaming", true).apply();
+            next(new ArrayList<>(files), look);
+        });
+    }
+
+    private void next(List<String> left, boolean look) {
+        if (left.isEmpty() || app.isDestroyed()) return;
+        String path = left.remove(0);
+        String old = path.substring(path.lastIndexOf('/') + 1);
+        final boolean[] stopped = {false};
+        android.app.Dialog waiting = app.ui.sheet("Reading " + old + "…",
+                app.ui.text("This can take up to a minute.", 14, Ui.SOFT, false), "Stop", () -> stopped[0] = true, null, null);
+        waiting.setOnCancelListener(d -> stopped[0] = true);
+        final Api to = app.api;
+        new Thread(() -> {
+            String name = null, note;
+            try {
+                JSONObject answer = to.post("/api/suggest", new JSONObject().put("path", path).put("look", look));
+                if (!answer.isNull("name")) name = answer.getString("name");
+                note = answer.optString("note");
+            } catch (Exception e) {
+                note = MainActivity.reason(e);
+                if (note.startsWith("Not found")) note = "Not found. Update the Pi in Settings, then try again.";
+            }
+            final String found = name, why = note;
+            app.runOnUiThread(() -> {
+                if (stopped[0] || app.isDestroyed()) return;
+                waiting.dismiss();
+                review(path, old, found, why, left, look);
+            });
+        }).start();
+    }
+
+    private void review(String path, String old, String found, String why, List<String> left, boolean look) {
+        Runnable on = () -> next(left, look);
+        if (found == null || found.equals(old)) {
+            app.ui.sheet(found == null ? "No suggestion for " + old : old + " already has that name",
+                    app.ui.text(why, 14, Ui.SOFT, false), left.isEmpty() ? "Close" : "Next", on, null, null);
+            return;
+        }
+        EditText name = app.field("New name", found, InputType.TYPE_CLASS_TEXT);
+        android.widget.LinearLayout box = app.ui.column();
+        box.addView(app.ui.text("Now: " + old, 13, Ui.SOFT, false));
+        box.addView(name);
+        box.addView(app.ui.text(why, 13, Ui.SOFT, false));
+        app.ui.sheet("Rename to this?", box, "Skip", on, "Rename", () -> {
+            String typed = name.getText().toString().trim();
+            if (typed.isEmpty() || typed.contains("/") || typed.startsWith(".")) {
+                app.toast("A name cannot be empty, contain / or start with a dot.");
+            } else if (!typed.equals(old)) {
+                change(java.util.Collections.singletonList(ask("rename", "path", path, "name", typed)), "Renaming");
+            }
+            on.run();
         });
     }
 
@@ -773,6 +853,7 @@ final class FilesScreen {
         app.background(() -> {
             int sent = 0;
             String problem = null;
+            List<String> arrived = new ArrayList<>();
             long[] sizes = new long[all.size()];
             long everything = 0, before = 0;
             for (int i = 0; i < sizes.length; i++) {
@@ -792,6 +873,7 @@ final class FilesScreen {
                             return in;
                         }, sizes[i], n -> shown.at(done + n, whole));
                         sent++;
+                        arrived.add(into + "/" + name);
                     } catch (MainActivity.Cancelled stopped) {
                         throw stopped;
                     } catch (Exception e) {
@@ -807,6 +889,10 @@ final class FilesScreen {
             app.runOnUiThread(() -> {
                 seen.remove(into);
                 if (!app.isDestroyed() && app.tab == MainActivity.FILES && folder.equals(into)) app.show(MainActivity.FILES);
+                if (!app.isDestroyed() && !arrived.isEmpty()) {
+                    app.ui.sheet(arrived.size() == 1 ? "Suggest a better name?" : "Suggest better names for " + arrived.size() + " files?",
+                            null, "Not now", null, "Suggest", () -> suggest(arrived, false));
+                }
             });
         });
     }

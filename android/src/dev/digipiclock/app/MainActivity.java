@@ -445,8 +445,9 @@ public class MainActivity extends Activity {
             this.what = what;
             if (Keep.moving == 0) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             Keep.began(MainActivity.this);
-            if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotifications", false)) {
-                prefs.edit().putBoolean("askedNotifications", true).apply();
+            // Android itself stops asking after the second refusal
+            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
             }
             label = ui.text(what, 14, Ui.INK, true);
@@ -512,7 +513,10 @@ public class MainActivity extends Activity {
             final String shown = words;
             runOnUiThread(() -> {
                 progress.setProgress(part); // animating each step makes the bar trail far behind
-                if (!cancelled) detail.setText(shown);
+                if (!cancelled) {
+                    detail.setText(shown);
+                    Keep.progress(this, what, shown, part);
+                }
             });
         }
 
@@ -523,7 +527,8 @@ public class MainActivity extends Activity {
 
         void finish(String message, Runnable open) {
             runOnUiThread(() -> {
-                Keep.ended();
+                Keep.ended(this);
+                if (!visible) Keep.done(getApplicationContext(), message);
                 if (Keep.moving == 0) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 if (isDestroyed()) return;
                 label.setText(message);
