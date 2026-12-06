@@ -86,6 +86,35 @@ public class MainActivity extends Activity {
         boolean again = state != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (again || !accept(getIntent())) show(prefs.getInt("start", HOME));
         settings.checkForUpdate(false);
+        if (!again) opening();
+    }
+
+    /** A brass line is drawn under the name, then the name lifts away and the app is revealed. */
+    private void opening() {
+        FrameLayout cover = new FrameLayout(this);
+        cover.setBackgroundColor(Ui.GROUND);
+        cover.setClickable(true);
+        LinearLayout mark = new LinearLayout(this);
+        mark.setOrientation(LinearLayout.VERTICAL);
+        mark.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView name = ui.serif("DigiPi", 44);
+        name.setAlpha(0);
+        name.setTranslationY(ui.dp(12));
+        View line = new View(this);
+        line.setBackgroundColor(Ui.ACCENT);
+        line.setPivotX(0);
+        line.setScaleX(0);
+        mark.addView(name, new LinearLayout.LayoutParams(-2, -2)); // match-parent would wrap the name to the line's width
+        mark.addView(line, new LinearLayout.LayoutParams(ui.dp(72), ui.dp(2)));
+        cover.addView(mark, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        addContentView(cover, new FrameLayout.LayoutParams(-1, -1));
+        android.view.animation.Interpolator out = new android.view.animation.PathInterpolator(.2f, 0, 0, 1);
+        name.animate().alpha(1).translationY(0).setDuration(450).setInterpolator(out).start();
+        line.animate().scaleX(1).setStartDelay(200).setDuration(500).setInterpolator(out).start();
+        cover.animate().alpha(0).setStartDelay(900).setDuration(350).withEndAction(() -> {
+            if (cover.getParent() instanceof ViewGroup) ((ViewGroup) cover.getParent()).removeView(cover);
+        }).start();
+        mark.animate().translationY(-ui.dp(10)).setStartDelay(900).setDuration(350).start();
     }
 
     @Override
