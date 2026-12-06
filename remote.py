@@ -57,7 +57,15 @@ def new_code(now=None):
     return code
 
 
+_pairing = threading.Lock()
+
+
 def pair(code, now=None):
+    with _pairing:  # parallel guesses must not share one "try"
+        return _pair(code, now)
+
+
+def _pair(code, now):
     """A new token for a correct, unexpired code; None otherwise. A code works once."""
     waiting = load(PAIRING, None)
     if not waiting or (now or time.time()) > waiting['until'] or waiting['tries'] <= 0:
@@ -98,6 +106,13 @@ def resolve(path, mounted=os.path.ismount):
     return full
 
 
+def outside_trash(full):
+    """Nothing is written into a recycle bin except by deleting."""
+    if TRASH in full.split(os.sep):
+        raise ValueError(full)
+    return full
+
+
 def listing(path):
     if not path.strip('/'):
         return [{'name': n, 'dir': True, 'size': 0} for n in shares()]
@@ -117,7 +132,7 @@ def listing(path):
 
 def store(path, source, length):
     """Write an upload next to its destination, then name it. Never overwrites."""
-    target = resolve(path)
+    target = outside_trash(resolve(path))
     if os.path.exists(target):
         raise FileExistsError(path)
     if shutil.disk_usage(os.path.dirname(target)).free < length:
@@ -135,6 +150,80 @@ def store(path, source, length):
 
 
 _changing = threading.Lock()  # one change to the drives at a time
+
+
+# A resumable upload keeps what arrived in a hidden part file, named after the file's name and size.
+# The phone compares the part's checksum with its own file before adding to it.
+PART = re.compile(r'\.upload-[0-9a-f]{40}\.part')
+PART_DAYS = 7
+_uploading = set()
+
+
+class Busy(Exception):
+    pass
+
+
+def part_of(path, total):
+    target = outside_trash(resolve(path))
+    if os.path.lexists(target):
+        raise FileExistsError(path)
+    key = hashlib.sha1(f'{os.path.basename(target)}|{total}'.encode('utf-8', 'surrogateescape')).hexdigest()
+    return target, os.path.join(os.path.dirname(target), f'.upload-{key}.part')
+
+
+def upload_state(path, total):
+    """How much of this upload is already here, and the checksum of that much."""
+    part = part_of(path, total)[1]
+    if os.path.islink(part) or not os.path.isfile(part):
+        return {'have': 0}
+    sha, have = hashlib.sha1(), 0
+    with open(part, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            sha.update(block)
+            have += len(block)
+    return {'have': have, 'sha1': sha.hexdigest()}
+
+
+def sweep(folder, now=None):
+    """Removes this service's own abandoned part files, nothing else."""
+    with os.scandir(folder) as found:
+        for e in found:
+            try:
+                if (PART.fullmatch(e.name) and e.is_file(follow_symlinks=False) and e.path not in _uploading
+                        and (now or time.time()) - e.stat().st_mtime > PART_DAYS * 86400):
+                    os.remove(e.path)
+            except OSError:
+                continue
+
+
+def resume(path, source, length, offset, total):
+    """Adds the rest of an upload to its part file; names it once complete. Never overwrites."""
+    if not 0 <= offset <= total or offset + length != total:
+        raise ValueError
+    target, part = part_of(path, total)
+    with _changing:
+        if part in _uploading:
+            raise Busy
+        _uploading.add(part)
+    try:
+        sweep(os.path.dirname(part))
+        handle = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(handle, 'wb') as out:
+            if offset and offset != os.fstat(handle).st_size:
+                raise Busy  # it changed since the phone asked: ask again
+            out.truncate(offset)
+            if shutil.disk_usage(os.path.dirname(part)).free < length:
+                raise OSError('not enough space')
+            out.seek(offset)
+            copy(source, out, length)
+        with _changing:
+            if os.path.lexists(target):
+                raise FileExistsError(path)
+            os.rename(part, target)
+    finally:
+        _uploading.discard(part)
+
+
 job = {'running': False}  # the copy in progress, or how the last one ended
 
 
@@ -151,7 +240,7 @@ def entry(path):
 
 def folder_at(path):
     full = resolve(path)
-    if TRASH in str(path).split('/') or not os.path.isdir(full):
+    if TRASH in str(path).split('/') or not os.path.isdir(outside_trash(full)):
         raise ValueError(path)
     return full
 
@@ -247,6 +336,8 @@ def trash(path):
     with _changing:
         full = entry(path)
         root = resolve(share_of(path))
+        if os.path.islink(os.path.join(root, TRASH)):
+            raise OSError('the recycle bin on this drive is a link; nothing was deleted')
         box = os.path.join(root, TRASH, f'{int(time.time())}-{secrets.token_hex(4)}')
         os.makedirs(os.path.join(box, 'files'))
         with open(os.path.join(box, 'info.json'), 'w') as f:
@@ -262,11 +353,17 @@ def trashed():
     found = []
     for share in shares():
         top = os.path.join(NAS_ROOT, share, TRASH)
-        for box in os.listdir(top) if os.path.isdir(top) else []:
-            info = load(os.path.join(top, box, 'info.json'), None)
-            if info:
-                found.append({'id': f'{share}/{box}', 'path': f"{share}/{info['from']}", 'dir': info['dir'],
-                              'size': info['size'], 'time': int(box.split('-')[0])})
+        if os.path.islink(top) or not os.path.isdir(top):
+            continue
+        for box in os.listdir(top):
+            if not re.fullmatch(r'\d+-[0-9a-f]{8}', box):
+                continue
+            try:  # one damaged note must not hide everything else
+                info = load(os.path.join(top, box, 'info.json'), None)
+                found.append({'id': f'{share}/{box}', 'path': f"{share}/{info['from']}", 'dir': bool(info['dir']),
+                              'size': int(info['size']), 'time': int(box.split('-')[0])})
+            except (KeyError, TypeError, ValueError):
+                continue
     return sorted(found, key=lambda e: -e['time'])
 
 
@@ -275,7 +372,7 @@ def box_at(ident):
     if share not in shares() or not re.fullmatch(r'\d+-[0-9a-f]{8}', box):
         raise ValueError(ident)
     full = os.path.join(resolve(share), TRASH, box)
-    if not os.path.isdir(full):
+    if os.path.islink(os.path.dirname(full)) or not os.path.isdir(full):
         raise FileNotFoundError(ident)
     return share, full
 
@@ -420,6 +517,8 @@ class Handler(BaseHTTPRequestHandler):
             work(url.path, query)
         except (ValueError, KeyError, TypeError):
             self.reply({'error': 'That request is not allowed.'}, 400)
+        except Busy:
+            self.reply({'error': 'This file is still uploading.'}, 423)
         except FileExistsError:
             self.reply({'error': 'A file with that name already exists.'}, 409)
         except FileNotFoundError:
@@ -480,6 +579,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(job))
         if path == '/api/files':
             return self.reply({'entries': listing(query.get('path', ''))})
+        if path == '/api/upload':
+            return self.reply(upload_state(query['path'], int(query['total'])))
         if path == '/api/file':
             return self.send_file(resolve(query['path']))
         if path == '/api/thumb':
@@ -522,14 +623,17 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Timer(2, subprocess.run, [['systemctl', '--user', 'restart', '--no-block', 'digipi-monitor']]).start()
             return
         if path == '/api/mkdir':
-            os.mkdir(resolve(data['path']))
+            os.mkdir(outside_trash(resolve(data['path'])))
             return self.reply({'error': None})
         raise FileNotFoundError
 
     def put(self, path, query):
         if path != '/api/file':
             raise FileNotFoundError
-        store(query['path'], self.rfile, self.length())
+        if 'total' in query:
+            resume(query['path'], self.rfile, self.length(), int(query['offset']), int(query['total']))
+        else:  # app 1.5 and older
+            store(query['path'], self.rfile, self.length())
         self.reply({'error': None})
 
     def log_message(self, *args):
@@ -685,6 +789,44 @@ def selftest():
             assert sorted(os.listdir(os.path.join(share, 'target'))) == ['docs'] and os.path.isdir(os.path.join(share, 'docs'))
             assert ask(action='copy', path='usb1/docs', to='usb1/target') == 409
             assert call('/api/screen', good, 'POST', b'{"path": 1}')[0] == 400
+            # resumable upload: what arrived is kept, continued, and never replaces a file
+            def state():
+                return json.loads(call('/api/upload?path=usb1/big.bin&total=10', good)[1])
+            assert state() == {'have': 0}
+            try:
+                resume('usb1/big.bin', io.BytesIO(b'0123'), 10, 0, 10)
+                raise AssertionError('named a cut-off upload')
+            except OSError:
+                pass
+            assert state() == {'have': 4, 'sha1': hashlib.sha1(b'0123').hexdigest()}
+            assert b'.upload' not in call('/api/files?path=usb1', good)[1]
+            send = '/api/file?path=usb1/big.bin&total=10&offset='
+            assert call(send + '2', good, 'PUT', b'23456789')[0] == 423, 'wrong offset accepted'
+            assert call(send + '4', good, 'PUT', b'45')[0] == 400, 'short body accepted'
+            assert call(send + '4', good, 'PUT', b'456789')[0] == 200
+            assert open(os.path.join(share, 'big.bin'), 'rb').read() == b'0123456789'
+            assert call(send + '0', good, 'PUT', b'XXXXXXXXXX')[0] == 409
+            keep = os.path.join(share, '.upload-notes')
+            old = os.path.join(share, '.upload-' + 'a' * 40 + '.part')
+            for name in (keep, old):
+                open(name, 'w').close()
+                os.utime(name, (0, 0))
+            sweep(share)
+            assert os.path.exists(keep) and not os.path.exists(old)
+            # nothing is written into a recycle bin, and one damaged entry does not hide the rest
+            assert ask(action='trash', path='usb1/big.bin') == 200
+            inside = f'usb1/{TRASH}'
+            assert call(f'/api/file?path={inside}/x', good, 'PUT', b'data')[0] == 400
+            assert call(f'/api/file?path={inside}/x&total=4&offset=0', good, 'PUT', b'data')[0] == 400
+            assert call(f'/api/upload?path={inside}/x&total=4', good)[0] == 400
+            assert call('/api/mkdir', good, 'POST', json.dumps({'path': inside + '/d'}).encode())[0] == 400
+            assert ask(action='move', path='usb1/f.txt', to=inside) == 400
+            assert ask(action='copy', path='usb1/f.txt', to=inside) == 400
+            for box, note in (('1-00000000', '{"nope": 1}'), ('2-00000000', '[]'), ('junk', '{}')):
+                os.makedirs(os.path.join(share, TRASH, box))
+                with open(os.path.join(share, TRASH, box, 'info.json'), 'w') as f:
+                    f.write(note)
+            assert [e['path'] for e in trashed()] == ['usb1/big.bin']
             server.shutdown()
         finally:
             os.path.ismount, shares = real_mounted, real_shares
