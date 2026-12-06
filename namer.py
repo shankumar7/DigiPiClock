@@ -27,7 +27,7 @@ SETTINGS = os.path.join(DIR, 'namer.json')  # optional: {"models": ["...", "..."
 API = 'https://openrouter.ai/api/v1/'
 # free models come and go; each is tried in turn
 MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free',
-          'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free']
+          'nvidia/nemotron-3.5-super-vl:free']
 SECONDS = 40  # the phone gives up after 60
 PICTURES = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.heic', '.tif', '.tiff'}
 VIDEOS = {'.mp4', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.webm'}
@@ -160,7 +160,7 @@ def ask(content, ext, send=post):
             if e.code == 401:
                 raise NoModel('OpenRouter did not accept the key.')
             if e.code == 429:
-                why = 'The free limit is used up for now. Try again later.'
+                why = 'The free models are busy, or today\'s free limit is used up. Try again later.'
             elif e.code == 404:
                 why = 'No free model is available. Check your privacy settings on OpenRouter.'
         except (OSError, ValueError, KeyError, IndexError, TypeError):
