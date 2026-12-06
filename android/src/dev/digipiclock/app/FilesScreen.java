@@ -155,6 +155,12 @@ final class FilesScreen {
         waiting.clear();
         seen.clear();
         thumbs.evictAll();
+        File[] batches = Share.root(app).listFiles();
+        if (batches != null) for (File batch : batches) {
+            File[] copies = batch.listFiles();
+            if (copies != null) for (File f : copies) f.delete();
+            batch.delete();
+        }
         File[] old = new File(app.getCacheDir(), "thumbs").listFiles();
         if (old != null) for (File f : old) f.delete();
     }
@@ -602,7 +608,8 @@ final class FilesScreen {
         if (!folder.isEmpty()) v.setOnLongClickListener(view -> { // a drive itself cannot be changed
             if (!waiting.isEmpty() || !carried.isEmpty()) return true; // choosing a destination
             if (selecting) {
-                if (selected.add(e.path)) redraw();
+                selected.add(e.path);
+                redraw(); // even if it was selected: rebuilding the held row lets the list follow the finger
             } else {
                 selected.add(e.path);
                 select(true);
@@ -1153,6 +1160,7 @@ final class FilesScreen {
     /** Fetches the files into the app's own cache, then lets the user choose where they go. */
     private void share(List<Entry> files) {
         final Api from = app.api;
+        Share.sweep(app);
         long sum = 0;
         for (Entry e : files) sum += e.size;
         final long everything = sum;
