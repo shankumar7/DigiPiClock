@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cast
 import leetcode
+import theme
 import desk_monitor
 import display
 import home
@@ -700,7 +701,11 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/api/fan', '/api/tv', '/api/desk'):
             return self.reply({'/api/fan': home, '/api/tv': tv, '/api/desk': desk_monitor}[path].status())
         if path == '/api/printer':
-            return self.reply(printing.status())
+            return self.reply(printing.status(query.get('queue')))
+        if path == '/api/printers':
+            return self.reply({'printers': printing.printers()})
+        if path == '/api/printers/find':
+            return self.reply(printing.found())
         if path == '/api/update':
             return self.reply(updater.status())
         if path == '/api/screen':
@@ -742,8 +747,14 @@ class Handler(BaseHTTPRequestHandler):
         data = self.json_body(100_000 if path == '/api/manage' else 4000)  # zipping many files names them all
         if path in ('/api/fan', '/api/tv', '/api/desk'):
             return self.reply({'error': {'/api/fan': home, '/api/tv': tv, '/api/desk': desk_monitor}[path].send(data)})
+        if path == '/api/theme':
+            return self.reply(theme.save(data))
         if path == '/api/print/cancel':
-            return self.reply({'error': printing.cancel(data['job'])})
+            return self.reply({'error': printing.cancel(data['job'], data.get('queue'))})
+        if path == '/api/printers/find':
+            return self.reply(printing.find())
+        if path == '/api/printers/add':
+            return self.reply({'error': printing.add(data['id'], data['name'])})
         if path == '/api/screen':
             return self.reply(display.change(data))  # display.clean refuses anything but its own settings
         if path == '/api/cast':

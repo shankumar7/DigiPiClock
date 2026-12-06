@@ -39,7 +39,7 @@ final class PrintScreen {
     private int copies = 1;
     private ImageView sheetImage;
     private TextView sheetText;
-    private LinearLayout printer, queue, options;
+    private LinearLayout printer, queue, options, choosers, finder;
     private TextView summary;
     private String last = ""; // the last printer answer drawn, to redraw only on change
     private boolean optionsKnown = false;
@@ -71,6 +71,8 @@ final class PrintScreen {
     void show() {
         Ui ui = app.ui;
         app.subtitle("To the printer at home");
+        choosers = app.add(ui.column());
+        finder = app.add(ui.column());
         printer = app.add(ui.card());
         printer.addView(ui.text("Looking for the printer…", 15, Ui.SOFT, false));
         queue = app.add(ui.column());
@@ -78,6 +80,7 @@ final class PrintScreen {
         options = app.add(ui.column());
         optionsKnown = false;
         last = "";
+        printers();
         refresh();
         app.every(5000, this::refresh);
 
@@ -93,7 +96,7 @@ final class PrintScreen {
     // ---------------- printer and queue ----------------
 
     private void refresh() {
-        app.work(() -> app.api.get("/api/printer"), p -> {
+        app.work(() -> app.api.get("/api/printer" + (chosen().isEmpty() ? "" : "?queue=" + Api.encode(chosen()))), p -> {
             if (p.toString().equals(last)) return;
             last = p.toString();
             printerCard(p);
@@ -158,13 +161,106 @@ final class PrintScreen {
             LinearLayout row = ui.listRow(R.drawable.ic_print, name,
                     j.optString("note").isEmpty() ? FilesScreen.size(j.optLong("size")) : j.getString("note"), null);
             TextView cancel = ui.button("Cancel", false, () -> ui.sheet("Remove " + name + " from the queue?", null, "Remove job", () ->
-                    app.work(() -> app.api.post("/api/print/cancel", new JSONObject().put("job", id)), r -> {
+                    app.work(() -> app.api.post("/api/print/cancel", new JSONObject().put("job", id).put("queue", chosen())), r -> {
                         app.toast("Removed from the queue");
                         refresh();
                     }, app::toast)));
             cancel.setMinHeight(ui.dp(44));
             row.addView(cancel, new LinearLayout.LayoutParams(ui.dp(84), -2));
             ui.into(waitingJobs, row);
+        }
+    }
+
+    // ---------------- more than one printer ----------------
+
+    private String chosen() {
+        return get("queue", "");
+    }
+
+    private void printers() {
+        app.work(() -> app.api.get("/api/printers"), p -> {
+            JSONArray all = p.getJSONArray("printers");
+            Ui ui = app.ui;
+            choosers.removeAllViews();
+            boolean known = chosen().isEmpty();
+            for (int i = 0; i < all.length(); i++) known |= all.getJSONObject(i).getString("queue").equals(chosen());
+            if (!known) { // that printer was removed on the Pi
+                app.prefs.edit().remove("print.queue").apply();
+                last = "";
+                optionsKnown = false;
+                refresh();
+            }
+            if (all.length() > 1) {
+                choosers.addView(ui.label("Printer"));
+                LinearLayout group = ui.group();
+                choosers.addView(group);
+                for (int i = 0; i < all.length(); i++) {
+                    String queueName = all.getJSONObject(i).getString("queue"), shown = all.getJSONObject(i).getString("name");
+                    boolean first = i == 0, on = first ? chosen().isEmpty() || chosen().equals(queueName) : chosen().equals(queueName);
+                    ui.into(group, ui.listRow(R.drawable.ic_print, shown, on ? "Printing here" : "", () -> {
+                        app.prefs.edit().putString("print.queue", first ? "" : queueName).apply();
+                        last = "";
+                        optionsKnown = false;
+                        options.removeAllViews();
+                        printers();
+                        refresh();
+                    }));
+                }
+            }
+            TextView find = ui.button("Find another printer", false, this::find);
+            ui.gap(choosers, find, 10);
+        }, why -> { });
+    }
+
+    private void find() {
+        finder.removeAllViews();
+        finder.addView(app.ui.text("Searching the network. This can take up to a minute.", 14, Ui.SOFT, false));
+        app.work(() -> app.api.post("/api/printers/find", new JSONObject()), r -> poll(0), why -> {
+            finder.removeAllViews();
+            app.toast(why.startsWith("Not found") ? "Update the Pi first" : why);
+        });
+    }
+
+    private void poll(int tries) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (app.tab != MainActivity.PRINT) return;
+            app.work(() -> app.api.get("/api/printers/find"), r -> {
+                if (r.getString("state").equals("searching") && tries < 40) poll(tries + 1);
+                else found(r);
+            }, why -> {
+                finder.removeAllViews();
+                app.toast(why);
+            });
+        }, 2000);
+    }
+
+    private void found(JSONObject r) throws org.json.JSONException {
+        Ui ui = app.ui;
+        finder.removeAllViews();
+        JSONArray list = r.getJSONArray("found");
+        if (list.length() == 0) {
+            finder.addView(ui.text(r.isNull("error") ? "No printers found. It must be on, on the same Wi-Fi, and support AirPrint (IPP Everywhere)."
+                    : r.getString("error"), 14, Ui.SOFT, false));
+            return;
+        }
+        finder.addView(ui.label("Found on the network"));
+        LinearLayout group = ui.group();
+        finder.addView(group);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject f = list.getJSONObject(i);
+            String id = f.getString("id"), model = f.getString("name");
+            boolean added = f.getBoolean("added");
+            ui.into(group, ui.listRow(R.drawable.ic_print, model, added ? "Already added" : "Tap to add", added ? null : () -> {
+                EditText name = app.field("Name, for example Study", "", InputType.TYPE_CLASS_TEXT);
+                ui.sheet("Add " + model + "?", name, "Add", () -> {
+                    String typed = name.getText().toString().trim();
+                    app.work(() -> app.api.post("/api/printers/add", new JSONObject().put("id", id).put("name", typed)), a -> {
+                        app.toast("Printer added");
+                        finder.removeAllViews();
+                        printers();
+                    }, app::toast);
+                });
+            }));
         }
     }
 
@@ -387,6 +483,7 @@ final class PrintScreen {
             String value = get(key, "");
             if (!value.isEmpty()) q.append('&').append(key).append('=').append(Api.encode(value));
         }
+        if (!chosen().isEmpty()) q.append("&queue=").append(Api.encode(chosen()));
         if (!pages.isEmpty()) q.append("&pages=").append(Api.encode(pages));
         return q.toString();
     }

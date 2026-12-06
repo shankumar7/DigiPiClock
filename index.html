@@ -11,7 +11,7 @@
             --ink: #f2ede1; --soft: #aeb6ab; --ground: #0c1310; --surface: #131c18; --raise: #1f2b24;
             --line: #2b3a32; --hair: rgba(201, 170, 113, .2); --accent: #c9aa71; --on-accent: #171207;
             --ok: #93bf9c; --warn: #dfa35a; --bad: #d9806b;
-            --rail: 96px; --edge: 16px; --gap: 12px; --r: 26px; --panel: 20px;
+            --bar: 64px; --edge: 16px; --gap: 12px; --r: 26px; --panel: 20px;
             --ease: cubic-bezier(.23, 1, .32, 1); --fast: 140ms; --med: 220ms; --slow: 420ms;
             --digits: 'URW Gothic', 'Century Gothic', Futura, sans-serif;
             --serif: P052, 'Palatino Linotype', Palatino, 'Book Antiqua', serif;
@@ -36,26 +36,26 @@
         body.detail #veil { opacity: .96; }
 
         #ui-layer { position: relative; height: 100%; }
-        header { position: absolute; top: 0; left: var(--rail); right: var(--edge); height: 60px; display: flex; align-items: center; justify-content: space-between;
+        header { position: absolute; top: 0; left: var(--edge); right: var(--edge); height: 60px; display: flex; align-items: center; justify-content: space-between;
             opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity var(--med) var(--ease), transform var(--med) var(--ease); }
         body.detail header { opacity: 1; transform: none; }
         #title { font: 400 2.1rem var(--serif); }
         #now { display: flex; align-items: baseline; gap: 12px; color: var(--soft); font-size: 1.05rem; }
         #mini-time { font: 600 1.6rem var(--digits); color: var(--ink); }
 
-        main { position: absolute; inset: 60px var(--edge) 12px var(--rail); transition: transform var(--med) var(--ease); }
+        main { position: absolute; inset: 60px var(--edge) calc(var(--bar) + 10px) var(--edge); transition: transform var(--med) var(--ease); }
         body.dragging main { transition: none; } /* the page follows the finger while swiping, then settles */
         .view { position: absolute; inset: 0; display: none; flex-direction: column; }
         .view.on { display: flex; }
 
-        /* A rail down the left edge: seven places, one under the other. On the clock it appears when you tap. */
-        #dock { position: absolute; left: 0; top: 0; bottom: 0; width: 80px; display: grid; grid-template-rows: repeat(7, 1fr);
-            background: var(--surface); border-right: 1px solid var(--hair); z-index: 3;
+        /* A bar along the bottom edge: seven places, side by side. On the clock it appears when you tap. */
+        #dock { position: absolute; left: 0; right: 0; bottom: 0; height: var(--bar); display: grid; grid-template-columns: repeat(7, 1fr);
+            background: var(--surface); border-top: 1px solid var(--hair); z-index: 3;
             transition: transform 320ms var(--ease), opacity 220ms var(--ease), visibility 0s; }
-        body:not(.detail):not(.dock-open) #dock { transform: translateX(-80px); opacity: 0; visibility: hidden;
+        body:not(.detail):not(.dock-open) #dock { transform: translateY(var(--bar)); opacity: 0; visibility: hidden;
             transition: transform 220ms var(--ease), opacity 180ms var(--ease), visibility 0s 220ms; }
-        #ink { position: absolute; top: 0; left: 0; width: 100%; height: calc(100% / 7); display: flex; justify-content: center; align-items: center; pointer-events: none; transition: transform 340ms var(--ease); }
-        #ink::after { content: ''; width: 56px; height: 30px; margin-bottom: 20px; border-radius: 15px; background: var(--accent); }
+        #ink { position: absolute; top: 0; left: 0; height: 100%; width: calc(100% / 7); display: flex; justify-content: center; align-items: flex-start; pointer-events: none; transition: transform 340ms var(--ease); }
+        #ink::after { content: ''; width: 56px; height: 30px; margin-top: 7px; border-radius: 15px; background: var(--accent); }
         .tab { position: relative; z-index: 1; display: grid; grid-template-rows: 30px 15px; row-gap: 3px; justify-items: center; align-content: center;
             color: var(--soft); font-size: .76rem; font-weight: 500; }
         .tab svg { align-self: center; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
@@ -66,13 +66,14 @@
         .tab:active svg { transform: scale(.82); }
         .tab:focus-visible { outline: 3px solid var(--warn); outline-offset: -3px; }
         /* Screen is a setting, not a place: a hairline sets it apart. */
-        #screen-button::before { content: ''; position: absolute; top: 0; left: 18px; right: 18px; height: 1px; background: var(--line); }
+        #screen-button::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
 
         /* Clock */
-        #view-clock { top: -60px; bottom: -12px; left: calc(-1 * var(--rail)); right: calc(-1 * var(--edge)); justify-content: flex-end; padding: 0 36px 34px; gap: 22px;
+        #view-clock { top: -60px; bottom: calc(-1 * (var(--bar) + 10px)); left: calc(-1 * var(--edge)); right: calc(-1 * var(--edge)); justify-content: flex-end; padding: 0 36px 34px; gap: 22px;
             text-shadow: 0 3px 24px rgba(0, 0, 0, .6); transition: transform 260ms var(--ease); }
-        body.dock-open:not(.detail) #view-clock { transform: translateX(72px); }
-        body.dock-open:not(.detail) #running { transform: translateX(-72px); } /* stays on screen */
+        body.dock-open:not(.detail) #view-clock { transform: translateY(calc(-1 * var(--bar))); }
+        body.dock-open:not(.detail) #running { transform: translateY(var(--bar)); } /* stays on screen */
+        #view-clock { --ink: #f2ede1; --soft: #aeb6ab; color: var(--ink); } /* over the photo: always light, whatever the theme */
         #date { font: 400 2.3rem/1.2 var(--serif); margin-left: 8px; }
         #time-row { display: flex; align-items: flex-end; gap: 20px; font-family: var(--digits); }
         /* URW Gothic digits are .75em tall; with line-height 1 a .76em box holds them exactly, with nothing spilling up. */
@@ -80,7 +81,7 @@
         #clock.roll { animation: roll 360ms var(--ease); }
         @keyframes roll { from { opacity: .25; transform: translateY(14px); } }
         #side { height: 158px; display: flex; flex-direction: column; justify-content: space-between; }
-        #ampm { font-size: 46px; font-weight: 600; line-height: 1; height: .76em; color: var(--accent); }
+        #ampm { font-size: 46px; font-weight: 600; line-height: 1; height: .76em; color: #c9aa71; } /* over the photo, so not themed */
         #seconds { font-size: 66px; line-height: 1; height: .76em; color: var(--soft); }
         #running { position: absolute; top: 20px; right: 20px; min-height: 52px; padding: 0 22px; display: flex; align-items: center;
             background: var(--surface); border: 1px solid var(--hair); border-radius: var(--r); font: 600 1.5rem var(--digits); color: var(--accent); text-shadow: none; }
@@ -181,9 +182,9 @@
         #actions .btn { min-width: 160px; min-height: 56px; }
 
         /* Screen settings: real switches, and night settings recede while night mode is off */
-        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
-        .setting { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; height: 64px; font-size: 1.08rem; font-weight: 600; }
-        .setting .btn { min-height: 48px; min-width: 60px; }
+        #settings { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+        .setting { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; height: 52px; font-size: 1.08rem; font-weight: 600; }
+        .setting .btn { min-height: 42px; min-width: 60px; }
         #schedule { margin-right: auto; margin-left: var(--edge); }
         #away { margin-left: var(--edge); }
         .setting .btn.switch { background: none; color: transparent; font-size: 0; min-width: 68px; padding: 0; position: relative; }
@@ -235,11 +236,11 @@
         #services { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 18px; min-height: 56px; }
         #services span { display: flex; flex-direction: column; font-size: .9rem; font-weight: 600; white-space: nowrap; }
         #services b { font-weight: 500; font-size: .8rem; color: var(--soft); }
-        #stale { position: fixed; left: var(--rail); right: var(--edge); bottom: 20px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; }
+        #stale { position: fixed; left: var(--edge); right: var(--edge); bottom: calc(var(--bar) + 16px); text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; }
 
         /* Overlays: they leave as smoothly as they arrive, faster. */
         #power, #alarm, #leet { position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 0 var(--edge); }
-        #power { z-index: 9; display: flex; background: rgba(12, 19, 16, .97); opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
+        #power { z-index: 9; display: flex; background: color-mix(in srgb, var(--ground) 97%, transparent); opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
         #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
         #power.on > * { animation: pop var(--med) var(--ease); }
         @keyframes pop { from { opacity: 0; transform: scale(.96); } }
@@ -565,7 +566,7 @@
                 b.classList.toggle('on', on);
                 b.toggleAttribute('aria-current', on);
             });
-            document.getElementById('ink').style.transform = `translateY(${order.indexOf(name) * 100}%)`;
+            document.getElementById('ink').style.transform = `translateX(${order.indexOf(name) * 100}%)`;
             armReturn();
             if (name === 'tasks') loadAgenda();
             else if (name === 'home') loadHome();
@@ -1228,6 +1229,18 @@
             openDock(!document.body.classList.contains('dock-open'));
             lastTapTimestamp = now;
         });
+
+        // The phone's theme, only when the phone asks for it; otherwise the clock keeps its own colours.
+        const WEAR = { ground: '--ground', surface: '--surface', raise: '--raise', line: '--line', ink: '--ink', soft: '--soft', accent: '--accent', on_accent: '--on-accent' };
+        async function wear() {
+            try {
+                const t = await (await fetch('/api/theme')).json();
+                const root = document.documentElement.style;
+                for (const [k, v] of Object.entries(WEAR)) t.match && t.colors ? root.setProperty(v, t.colors[k]) : root.removeProperty(v);
+                t.match && t.colors ? root.setProperty('--hair', t.colors.accent + '33') : root.removeProperty('--hair');
+            } catch (e) { /* keeps what it has */ }
+        }
+        wear(); setInterval(wear, 30000);
 
         openDock(true); // show where the controls are, then get out of the way
     </script>

@@ -10,6 +10,7 @@ import home
 import leetcode
 import presence
 import remote
+import theme
 import tv
 
 PORT = 8080
@@ -145,6 +146,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = json.dumps(tv.status()).encode(), 'application/json'
         elif self.path == '/api/leetcode':
             body, kind = json.dumps(leetcode.screen()).encode(), 'application/json'
+        elif self.path == '/api/theme':
+            body, kind = json.dumps(theme.state()).encode(), 'application/json'
         elif self.path == '/api/agenda':
             body, kind = json.dumps(google_agenda.agenda()).encode(), 'application/json'
         else:

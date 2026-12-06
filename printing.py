@@ -3,10 +3,14 @@
 
 Every option a phone sends is checked against a fixed list before it reaches `lp`.
 """
-import os, re, socket, subprocess, sys, tempfile
+import ipaddress, os, re, socket, subprocess, sys, tempfile, threading, time
 from urllib.parse import urlparse
 
-QUEUE = 'DigiPi'
+QUEUE = 'DigiPi'  # the first printer; others are added from the phone as Pi_<name>
+EXTRA = re.compile(r'Pi_[A-Za-z0-9]{1,24}')
+LPADMIN = '/usr/sbin/lpadmin'
+SEARCH_SECONDS = 40
+FOUND_FOR = 600  # a search result can be added for this long
 PRINTABLE = ('.pdf', '.jpg', '.jpeg', '.png', '.txt')
 LIMIT = 50 * 1024 * 1024
 RANGES = re.compile(r'[1-9]\d{0,3}(-[1-9]\d{0,3})?(,[1-9]\d{0,3}(-[1-9]\d{0,3})?){0,19}')
@@ -21,30 +25,69 @@ CHOICES = {
 run = subprocess.run  # replaced in tests
 connect = socket.create_connection
 _names = {}  # job id -> file name, for jobs sent by this service
+_search = {'state': 'idle', 'found': [], 'error': None}
+_known = {}  # id -> (uri, when) from this Pi's own latest search: the phone never names a device address
+_lock = threading.Lock()
+_adding = threading.Lock()
 
 
-def output(command):
+def local(uri):
+    """Only printers on this network (.local names or private addresses): nothing out on the internet."""
+    host = urlparse(uri).hostname or ''
+    if host.lower().endswith('.local'):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return False
+
+
+def queues():
+    """The printers the phone may use: our own DigiPi and the ones added from the phone."""
+    have = output(['lpstat', '-e']).split()
+    return [q for q in have if q == QUEUE or EXTRA.fullmatch(q)]
+
+
+def pick(queue):
+    """queue if it is one of ours (default: the first printer), else ValueError."""
+    queue = queue or QUEUE
+    if queue != QUEUE and not (EXTRA.fullmatch(queue) and queue in queues()):
+        raise ValueError(queue)
+    return queue
+
+
+def printers():
+    names, current = {}, None
+    for line in output(['lpstat', '-l', '-p']).splitlines():
+        if line.startswith('printer '):
+            current = line.split()[1]
+        elif current and line.strip().startswith('Description:'):
+            names[current] = line.split(':', 1)[1].strip()
+    return [{'queue': q, 'name': names.get(q) or ('Printer' if q == QUEUE else q[3:])} for q in queues()]
+
+
+def output(command, wait=10):
     """The command's text, or '' if it could not run."""
     try:
-        done = run(command, capture_output=True, text=True, timeout=10, env=dict(os.environ, LC_ALL='C'))
+        done = run(command, capture_output=True, text=True, timeout=wait, env=dict(os.environ, LC_ALL='C'))
     except (OSError, subprocess.SubprocessError):
         return ''
     return done.stdout if done.returncode == 0 else ''
 
 
-def options():
+def options(queue=QUEUE):
     """Which of CHOICES this printer really has."""
     has = {}
-    for line in output(['lpoptions', '-p', QUEUE, '-l']).splitlines():
+    for line in output(['lpoptions', '-p', queue, '-l']).splitlines():
         key, _, values = line.partition(':')
         has[key.split('/')[0]] = {v.lstrip('*') for v in values.split()}
     return {name: [ours for ours, theirs in table.items() if theirs in has.get(key, ())]
             for name, (key, table) in CHOICES.items()}
 
 
-def reachable():
+def reachable(queue=QUEUE):
     """Can the Pi open a connection to the printer right now? None when that cannot be told."""
-    found = re.search(r'device for [^:]+: (ipps?://\S+)', output(['lpstat', '-v', QUEUE]))
+    found = re.search(r'device for [^:]+: (ipps?://\S+)', output(['lpstat', '-v', queue]))
     if not found:
         return None
     url = urlparse(found[1])
@@ -55,10 +98,10 @@ def reachable():
         return False
 
 
-def jobs():
+def jobs(queue=QUEUE):
     waiting = []
-    for line in output(['lpstat', '-l', '-o', QUEUE]).splitlines():
-        head = re.match(rf'({QUEUE}-\d+)\s+(\S+)\s+(\d+)\s+(.*)', line)
+    for line in output(['lpstat', '-l', '-o', queue]).splitlines():
+        head = re.match(rf'({re.escape(queue)}-\d+)\s+(\S+)\s+(\d+)\s+(.*)', line)
         if head:
             waiting.append({'id': head[1], 'name': _names.get(head[1], f'Job from {head[2]}'), 'size': int(head[3]), 'note': ''})
         elif waiting and line.strip().startswith('Status:'):
@@ -66,8 +109,8 @@ def jobs():
     return waiting
 
 
-def ink():
-    text = output(['ipptool', '-T', '5', '-tv', f'ipp://localhost/printers/{QUEUE}', 'get-printer-attributes.test'])
+def ink(queue=QUEUE):
+    text = output(['ipptool', '-T', '5', '-tv', f'ipp://localhost/printers/{queue}', 'get-printer-attributes.test'])
     names = re.search(r'marker-names \([^)]*\) = (.*)', text)
     levels = re.search(r'marker-levels \([^)]*\) = (.*)', text)
     if not names or not levels:
@@ -76,20 +119,21 @@ def ink():
             if v.strip().isdigit() and int(v) <= 100]
 
 
-def status():
-    queue = output(['lpstat', '-p', QUEUE])
-    if not queue:
+def status(queue=QUEUE):
+    queue = pick(queue)
+    text = output(['lpstat', '-p', queue])
+    if not text:
         return {'state': 'missing', 'message': 'Printing is not set up on the Pi.', 'jobs': [], 'options': {}, 'ink': []}
-    waiting = jobs()
-    if reachable() is False:
+    waiting = jobs(queue)
+    if reachable(queue) is False:
         state, message = 'offline', 'The Pi cannot reach the printer. Check that it is on and on the same network.'
-    elif 'disabled' in queue.splitlines()[0]:
+    elif 'disabled' in text.splitlines()[0]:
         state, message = 'stopped', 'The print queue is paused on the Pi.'
     elif waiting:
         state, message = 'printing', waiting[0]['note'] or 'Printing.'
     else:
         state, message = 'ready', 'Ready to print.'
-    return {'state': state, 'message': message, 'jobs': waiting, 'options': options(), 'ink': ink()}
+    return {'state': state, 'message': message, 'jobs': waiting, 'options': options(queue), 'ink': ink(queue)}
 
 
 def arguments(query):
@@ -148,6 +192,7 @@ def plain_jpeg(path):
 
 def submit(query, source, length, copy):
     """Queue the upload. {'error': None, 'job': id} or {'error': message}; ValueError for options not allowed."""
+    queue = pick(query.get('queue'))
     name = os.path.basename(query['name'])[:80]
     extension = os.path.splitext(name)[1].lower()
     if extension not in PRINTABLE:
@@ -157,7 +202,7 @@ def submit(query, source, length, copy):
     with tempfile.NamedTemporaryFile(suffix=extension) as f:
         copy(source, f, length)
         f.flush()
-        command = ['lp', '-d', QUEUE, '-t', name] + arguments(query)
+        command = ['lp', '-d', queue, '-t', name] + arguments(query)
         clean = plain_jpeg(f.name) if extension in ('.jpg', '.jpeg', '.png') else None
         try:
             done = run(command + ['--', (clean or f).name], capture_output=True, text=True, timeout=60, env=dict(os.environ, LC_ALL='C'))
@@ -167,21 +212,95 @@ def submit(query, source, length, copy):
         clean.close()
     if done.returncode:
         return {'error': 'The Pi could not queue the job. Check the printer.'}
-    found = re.search(rf'{QUEUE}-\d+', done.stdout or '')
+    found = re.search(rf'{re.escape(queue)}-\d+', done.stdout or '')
     if found:
         _names[found[0]] = name
     return {'error': None, 'job': found and found[0]}
 
 
-def cancel(job):
-    """Only jobs that are waiting on our own queue."""
-    if job not in [j['id'] for j in jobs()]:
+def cancel(job, queue=None):
+    """Only jobs that are waiting on one of our queues."""
+    if job not in [j['id'] for j in jobs(pick(queue))]:
         raise ValueError(job)
     try:
         done = run(['cancel', job], capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return 'The Pi could not cancel it.'
     return None if done.returncode == 0 else 'The Pi was not allowed to cancel that job.'
+
+
+def identity(uri):
+    """(printer-uuid, make and model) of the printer at uri, as that printer says; '' where it does not."""
+    text = output(['ipptool', '-T', '5', '-tv', uri, 'get-printer-attributes.test'])
+    uuid = re.search(r'printer-uuid \([^)]*\) = (\S+)', text)
+    model = re.search(r'printer-make-and-model \([^)]*\) = (.*)', text)
+    return (uuid[1] if uuid else ''), (model[1].strip() if model else '')
+
+
+def _device(queue):
+    found = re.search(r'device for [^:]+: (\S+)', output(['lpstat', '-v', queue]))
+    return found[1] if found else ''
+
+
+def _scan():
+    try:
+        mine = {identity(_device(q))[0] for q in queues()} - {''}
+        found = []
+        for uri in dict.fromkeys(l.strip() for l in output(['driverless'], SEARCH_SECONDS).splitlines()):
+            if len(found) >= 12:
+                break
+            if not local(uri) or not re.fullmatch(r'ipps?://[A-Za-z0-9._ %-]{1,120}(:\d{1,5})?/[A-Za-z0-9._/-]{0,60}', uri):
+                continue
+            uuid, model = identity(uri)
+            if not model:
+                continue  # did not answer
+            found.append({'uri': uri, 'name': ''.join(c for c in model if c.isprintable())[:60], 'added': uuid in mine and uuid != ''})
+        with _lock:
+            _known.clear()
+            for i, f in enumerate(found):
+                _known[f'p{i}'] = (f.pop('uri'), time.time())
+                f['id'] = f'p{i}'
+            _search.update(state='done', found=found, error=None)
+    except Exception:
+        with _lock:
+            _search.update(state='done', found=[], error='The search failed.')
+
+
+def find():
+    """Start a search for network printers (once at a time)."""
+    with _lock:
+        if _search['state'] == 'searching':
+            return dict(_search)
+        _search.update(state='searching', found=[], error=None)
+    threading.Thread(target=_scan, daemon=True).start()
+    return dict(_search)
+
+
+def found():
+    with _lock:
+        return dict(_search)
+
+
+def add(pid, name):
+    """Add a printer from this Pi's own latest search. A message, or None when added."""
+    with _lock:
+        uri, when = _known.get(pid, ('', 0))
+    if not uri or time.time() - when > FOUND_FOR:
+        raise ValueError(pid)
+    label = ''.join(c for c in str(name) if c.isalnum() or c in ' -')[:24].strip()
+    slug = ''.join(c for c in label if c.isalnum())
+    if not slug:
+        return 'Give the printer a name.'
+    queue = 'Pi_' + slug
+    with _adding:  # the check and the add are one step, so two phones cannot add the same name
+        if queue.lower() in (q.lower() for q in output(['lpstat', '-e']).split()):
+            return 'A printer with that name is already added.'
+        try:
+            done = run([LPADMIN, '-p', queue, '-E', '-v', uri, '-m', 'everywhere', '-D', label, '-o', 'printer-is-shared=false'],
+                       capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return 'The Pi could not add the printer.'
+    return None if done.returncode == 0 else 'The Pi could not add the printer. Check that it is on.'
 
 
 def selftest():
@@ -253,6 +372,43 @@ def selftest():
             raise AssertionError('cancelled a job that is not ours')
         except ValueError:
             pass
+        # more printers: only our own names; a device address comes from the Pi's own search, never the phone
+        made = []
+
+        def second(command, **kw):
+            made.append(command)
+            c = command[0]
+            if c == 'lpstat':
+                out = 'DigiPi\nPi_Study\nSunny675\n' if command[1] == '-e' else 'device for DigiPi: ipp://a.local:631/ipp/print\n'
+            elif c == 'driverless':
+                out = 'ipps://Other._ipps._tcp.local/\nipp://a.local/ipp/print\nipp://bad;rm/x\n'
+            elif c == 'ipptool':
+                out = '    printer-uuid (uri) = urn:uuid:' + ('AAA' if 'a.local' in command[-2] else 'BBB') + '\n    printer-make-and-model (text) = Fake 100\n'
+            else:
+                out = ''
+            return subprocess.CompletedProcess(command, 0, out, '')
+
+        run = second
+        assert queues() == ['DigiPi', 'Pi_Study'] and pick('Pi_Study') == 'Pi_Study' and pick(None) == 'DigiPi'
+        for bad in ('Sunny675', 'Pi_Gone', '-a', 'Pi_x y'):
+            try:
+                pick(bad)
+                raise AssertionError(bad)
+            except ValueError:
+                pass
+        _scan()
+        assert [(f['id'], f['added']) for f in found()['found']] == [('p0', False), ('p1', True)], found()
+        for bad in ('http://x', 'p9'):
+            try:
+                add(bad, 'Study')
+                raise AssertionError(bad)
+            except ValueError:
+                pass
+        assert add('p0', 'Study') == 'A printer with that name is already added.'
+        assert add('p0', '!!') == 'Give the printer a name.'
+        assert add('p0', 'Hall 2') is None
+        line = made[-1]
+        assert line[:4] == [LPADMIN, '-p', 'Pi_Hall2', '-E'] and 'ipps://Other._ipps._tcp.local/' in line
         run = lambda *a, **k: subprocess.CompletedProcess(a, 1, '', '')
         assert status()['state'] == 'missing'
     finally:

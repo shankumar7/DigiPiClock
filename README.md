@@ -131,7 +131,7 @@ the keyboard. Undo later with `rm ~/.config/autostart/squeekboard.desktop`.
 
 | Do this | Result |
 |---|---|
-| Tap the clock | Shows or hides the menu bar |
+| Tap the clock | Shows or hides the menu bar along the bottom |
 | Swipe left or right, or tap a menu item | Changes view |
 | Double-tap the clock | New wallpaper |
 | System, then **Power** | Shut down or restart, with a confirmation |
@@ -287,6 +287,12 @@ A small native app for your phone, from anywhere:
 - **Remote:** fan, TV direction pad, monitor input, brightness and volume.
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
+  **Find another printer** asks the Pi to search the network (AirPrint / IPP Everywhere printers only, on your local
+  network), lists what it finds and adds the one you pick under a name you give it. Added printers appear in a list
+  at the top of Print; they are not shared onward.
+- **Themes:** 30 themes in Settings (flat, clay, glass, skeuomorphic, soft and outline styles, light and dark);
+  Bottle green is the default. **Match the clock to this theme** sends the colours to the Pi, which wears them
+  until you turn the option off. The clock photo and time always stay light over the picture.
 - **Updates:** checks this repository's GitHub releases once a day, then downloads and installs on request. A dropped
   download resumes, and the file's checksum and signing key are checked before installing.
 - **Update the Pi:** in Settings, install the latest `main` of this repository on the Pi. It runs the new
