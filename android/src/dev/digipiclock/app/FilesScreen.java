@@ -50,6 +50,11 @@ final class FilesScreen {
     private int sort; // name, newest, largest, type
     private boolean reversed, searching = false;
     private ImageView viewSwitch;
+    private List<Entry> ordered = new ArrayList<>(); // as shown, for selecting a run of them
+    private boolean dragging;
+    private int anchor, reached;
+    private float fingerX, fingerY;
+    private java.util.Set<String> before = new java.util.HashSet<>();
     private boolean bin = false; // looking at what was deleted
     private boolean selecting = false;
     private final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
@@ -134,6 +139,12 @@ final class FilesScreen {
             if (before != null) app.toast("Showing the last list. " + why);
             else page.addView(app.ui.text(why, 14.5f, Ui.WARN, false));
         });
+    }
+
+    /** Pulled down: ask the Pi again and show that it is doing so. */
+    void refresh() {
+        seen.remove(folder);
+        app.show(MainActivity.FILES);
     }
 
     void forget() {
@@ -229,6 +240,7 @@ final class FilesScreen {
 
     /** Where you are and what can be done here; while selecting, how many are selected. */
     private void bars(String here) {
+        int tall = app.tools.getHeight();
         app.tools.removeAllViews();
         viewSwitch = null;
         if (here.isEmpty() || bin) return;
@@ -239,6 +251,7 @@ final class FilesScreen {
             TextView count = app.ui.text(selected.size() + " selected", 17, Ui.INK, true);
             count.setPadding(app.dp(8), 0, 0, 0);
             line.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
+            line.setMinimumHeight(tall);
             line.addView(word("Select all", () -> {
                 for (Entry e : entries) if (matches(e)) selected.add(e.path);
                 redraw();
@@ -270,10 +283,7 @@ final class FilesScreen {
         line.addView(viewSwitch);
         line.addView(tool(R.drawable.ic_upload, "Upload", Ui.ACCENT, () -> app.pick(MainActivity.PICK_UPLOAD)));
         line.addView(tool(R.drawable.ic_more, "More", Ui.INK, () -> app.ui.menu("This folder",
-                new String[]{"New folder", "Select", "Refresh"}, new Runnable[]{this::newFolder, () -> select(true), () -> {
-                    seen.remove(folder);
-                    app.show(MainActivity.FILES);
-                }})));
+                new String[]{"New folder", "Select", "Refresh"}, new Runnable[]{this::newFolder, () -> select(true), this::refresh})));
         app.tools.addView(line);
         showSwitch();
         if (searching) {
@@ -389,6 +399,7 @@ final class FilesScreen {
             final java.util.Comparator<Entry> within = order;
             wanted.sort((a, b) -> a.dir != b.dir ? (a.dir ? -1 : 1) : within.compare(a, b)); // folders stay on top
         }
+        ordered = wanted;
         int count = Math.min(shown, wanted.size());
         if (grid()) {
             for (int i = 0; i < count; i += 3) {
@@ -567,6 +578,7 @@ final class FilesScreen {
     }
 
     private void act(View v, Entry e, List<Entry> around) {
+        if (!folder.isEmpty()) v.setTag(e);
         app.ui.tap(v, () -> {
             if (selecting) {
                 toggle(e);
@@ -590,13 +602,85 @@ final class FilesScreen {
         if (!folder.isEmpty()) v.setOnLongClickListener(view -> { // a drive itself cannot be changed
             if (!waiting.isEmpty() || !carried.isEmpty()) return true; // choosing a destination
             if (selecting) {
-                toggle(e);
+                if (selected.add(e.path)) redraw();
             } else {
                 selected.add(e.path);
                 select(true);
             }
+            startDrag(e);
             return true;
         });
+    }
+
+    // ---------------- drag to select ----------------
+
+    /**
+     * After a hold, the finger can be dragged on to select everything between. The row that was held is
+     * rebuilt meanwhile, so the list itself, which stays, takes over the rest of the gesture.
+     */
+    private void startDrag(Entry from) {
+        anchor = reached = ordered.indexOf(from);
+        if (anchor < 0 || list == null) return;
+        before = new java.util.HashSet<>(selected);
+        dragging = true;
+        fingerY = -1;
+        list.getParent().requestDisallowInterceptTouchEvent(true);
+        list.setOnTouchListener((v, event) -> {
+            if (!dragging) return false;
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                dragging = false;
+            } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+                boolean idle = fingerY < 0;
+                fingerX = event.getRawX();
+                fingerY = event.getRawY();
+                reach();
+                if (idle) creep();
+            }
+            return true;
+        });
+    }
+
+    private void reach() {
+        Entry under = under(list, Math.round(fingerX), Math.round(fingerY));
+        int to = under == null ? -1 : ordered.indexOf(under);
+        if (to < 0 || to == reached) return;
+        reached = to;
+        selected.clear();
+        selected.addAll(before);
+        for (int i = Math.min(anchor, to); i <= Math.max(anchor, to); i++) selected.add(ordered.get(i).path);
+        redraw();
+    }
+
+    private Entry under(View v, int x, int y) {
+        android.graphics.Rect box = new android.graphics.Rect();
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        box.set(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
+        if (!box.contains(x, y)) return null;
+        if (v.getTag() instanceof Entry) return (Entry) v.getTag();
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                Entry found = under(group.getChildAt(i), x, y);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Held near the top or bottom edge, the list scrolls and the selection follows. */
+    private void creep() {
+        if (!dragging || app.isDestroyed() || !app.scroll.isAttachedToWindow()) return;
+        int[] at = new int[2];
+        app.scroll.getLocationOnScreen(at);
+        int edge = app.dp(56);
+        int step = fingerY < at[1] + edge ? -app.dp(7) : fingerY > at[1] + app.scroll.getHeight() - edge ? app.dp(7) : 0;
+        if (step != 0) {
+            app.scroll.scrollBy(0, step);
+            reach();
+        }
+        app.scroll.postOnAnimation(this::creep);
     }
 
     // ---------------- changing things ----------------
@@ -611,6 +695,8 @@ final class FilesScreen {
         List<String> labels = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
         if (!e.dir) {
+            labels.add("Share");
+            does.add(() -> share(java.util.Collections.singletonList(e)));
             labels.add("Save to phone");
             does.add(() -> download(e.path, e.name, e.size));
         }
@@ -699,6 +785,8 @@ final class FilesScreen {
             does.add(() -> rename(of.get(0)));
         }
         if (!files.isEmpty()) {
+            labels.add("Share");
+            does.add(() -> share(files));
             labels.add("Save to phone");
             does.add(() -> {
                 if (files.size() == 1) download(files.get(0).path, files.get(0).name, files.get(0).size);
@@ -1058,6 +1146,76 @@ final class FilesScreen {
                 shown.finish("Stopped after " + saved + " of " + files.size(), null);
             }
         });
+    }
+
+    // ---------------- sharing to other apps ----------------
+
+    /** Fetches the files into the app's own cache, then lets the user choose where they go. */
+    private void share(List<Entry> files) {
+        final Api from = app.api;
+        long sum = 0;
+        for (Entry e : files) sum += e.size;
+        final long everything = sum;
+        if (everything > app.getCacheDir().getUsableSpace() - 100_000_000L) {
+            app.toast("Not enough free space on the phone to share that.");
+            return;
+        }
+        final List<Entry> all = new ArrayList<>(files);
+        final MainActivity.Transfer shown = app.new Transfer("Getting " + (all.size() == 1 ? all.get(0).name
+                : all.size() + " files") + " to share").cancellable();
+        app.background(() -> {
+            File batch = new File(Share.root(app), Long.toString(System.nanoTime(), 36));
+            ArrayList<Uri> ready = new ArrayList<>();
+            try {
+                long before = 0;
+                for (Entry e : all) {
+                    final long done = before;
+                    File into = new File(batch, e.name);
+                    // the Pi's listing is not trusted to choose where on the phone this goes
+                    if (!into.getCanonicalFile().getParentFile().equals(batch.getCanonicalFile())) {
+                        throw new java.io.IOException("That file name cannot be shared");
+                    }
+                    batch.mkdirs();
+                    try (OutputStream out = new FileOutputStream(into)) {
+                        from.download(e.path, out, n -> shown.at(done + n, everything));
+                    }
+                    ready.add(Share.address(into));
+                    before += e.size;
+                }
+                Runnable send = () -> send(ready, all);
+                shown.finish("Ready to share. Tap if nothing opens.", send);
+                app.runOnUiThread(() -> app.whenSeen(send));
+            } catch (Exception e) {
+                File[] partly = batch.listFiles();
+                if (partly != null) for (File f : partly) f.delete();
+                batch.delete();
+                shown.finish(e instanceof MainActivity.Cancelled ? "Sharing stopped" : "Could not share: " + MainActivity.reason(e), null);
+            }
+        });
+    }
+
+    private void send(ArrayList<Uri> ready, List<Entry> of) {
+        String type = Share.type(of.get(0).name);
+        for (Entry e : of) {
+            String other = Share.type(e.name);
+            if (other.equals(type)) continue;
+            String group = type.substring(0, type.indexOf('/'));
+            type = other.startsWith(group + "/") ? group + "/*" : "*/*";
+        }
+        // never offered to the package installer as an app: it came from a shared drive
+        if ("application/vnd.android.package-archive".equals(type)) type = "application/octet-stream";
+        android.content.ClipData clip = android.content.ClipData.newRawUri("", ready.get(0));
+        for (int i = 1; i < ready.size(); i++) clip.addItem(new android.content.ClipData.Item(ready.get(i)));
+        Intent intent = new Intent(ready.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE).setType(type);
+        if (ready.size() == 1) intent.putExtra(Intent.EXTRA_STREAM, ready.get(0));
+        else intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ready);
+        intent.setClipData(clip);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            app.startActivity(Intent.createChooser(intent, "Share"));
+        } catch (Exception e) {
+            app.toast("No app on this phone can take that.");
+        }
     }
 
     /** Into Downloads/DigiPi; a file that does not arrive whole is removed. */

@@ -39,6 +39,9 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity-alias>
+        <!-- Lets the app the user shares a file with read that file, and nothing else. -->
+        <provider android:name=".Share" android:authorities="dev.digipiclock.app.share" android:exported="false"
+            android:grantUriPermissions="true" />
         <service android:name=".Keep" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

@@ -45,7 +45,9 @@ public class MainActivity extends Activity {
     Api api;
 
     private TextView title, subtitle;
-    private ScrollView scroll;
+    ScrollView scroll;
+    private Pull pull;
+    private Runnable onSeen; // waits until the app is on screen again
     private LinearLayout content, bar, transfers;
     /** Below the content and above the navigation, for a screen's main action. */
     LinearLayout footer;
@@ -78,6 +80,7 @@ public class MainActivity extends Activity {
         build();
         Viewer.wipe(this);
         trimThumbnails();
+        Share.sweep(this);
         // a rebuilt screen, or one reopened from recents, must not repeat an old share
         boolean again = state != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (again || !accept(getIntent())) show(prefs.getInt("start", HOME));
@@ -94,6 +97,15 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         visible = true;
+        Runnable waiting = onSeen;
+        onSeen = null;
+        if (waiting != null) waiting.run();
+    }
+
+    /** Now, or when the app is next on screen: Android does not let it open anything while it is not. */
+    void whenSeen(Runnable action) {
+        if (visible) action.run();
+        else onSeen = action;
     }
 
     @Override
@@ -195,10 +207,12 @@ public class MainActivity extends Activity {
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(true); // a short list can be pulled from anywhere under it
         content = ui.column();
         content.setPadding(dp(16), dp(4), dp(16), dp(24));
         scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        pull = new Pull(this, ui, scroll);
+        root.addView(pull, new LinearLayout.LayoutParams(-1, 0, 1));
 
         transfers = ui.column();
         transfers.setPadding(dp(16), 0, dp(16), 0);
@@ -328,6 +342,7 @@ public class MainActivity extends Activity {
                 .withEndAction(() -> icons[tab].animate().scaleX(1f).scaleY(1f).setDuration(200).start()).start();
         ((View) bar.getParent()).setVisibility(paired ? View.VISIBLE : View.GONE);
         placePill(moved);
+        pull.pulled = !paired ? null : tab == FILES ? files::refresh : tab == HOME ? () -> show(HOME) : null;
         if (!paired) pairing();
         else if (tab == HOME) home.show();
         else if (tab == FILES) files.show();
