@@ -7,6 +7,7 @@ import desk_monitor
 import display
 import google_agenda
 import home
+import leetcode
 import presence
 import remote
 import tv
@@ -142,6 +143,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = json.dumps(desk_monitor.status()).encode(), 'application/json'
         elif self.path == '/api/tv':
             body, kind = json.dumps(tv.status()).encode(), 'application/json'
+        elif self.path == '/api/leetcode':
+            body, kind = json.dumps(leetcode.screen()).encode(), 'application/json'
         elif self.path == '/api/agenda':
             body, kind = json.dumps(google_agenda.agenda()).encode(), 'application/json'
         else:
@@ -164,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get('Origin') not in [f'http://{h}' for h in hosts]
                 or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
-        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv', '/api/desk'):
+        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv', '/api/desk', '/api/leetcode'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
@@ -186,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = {'error': desk_monitor.send(data)}
             elif self.path == '/api/tv':
                 result = {'error': tv.send(data)}
+            elif self.path == '/api/leetcode':
+                result = leetcode.screen(dismiss=True)
             elif self.path == '/api/power':
                 result = {'error': power(data['action'])}
             else:

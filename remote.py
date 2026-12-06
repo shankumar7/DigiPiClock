@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import cast
+import leetcode
 import desk_monitor
 import display
 import home
@@ -703,6 +704,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'entries': trashed()})
         if path == '/api/cast':
             return self.reply(cast.status())
+        if path == '/api/leetcode':
+            return self.reply(leetcode.state())
         if path == '/api/duplicates':
             return self.reply(dict(scan))
         if path == '/api/job':

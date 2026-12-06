@@ -238,13 +238,17 @@
         #stale { position: fixed; left: var(--rail); right: var(--edge); bottom: 20px; text-align: center; color: var(--warn); font-weight: 600; pointer-events: none; }
 
         /* Overlays: they leave as smoothly as they arrive, faster. */
-        #power, #alarm { position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 0 var(--edge); }
+        #power, #alarm, #leet { position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 0 var(--edge); }
         #power { z-index: 9; display: flex; background: rgba(12, 19, 16, .97); opacity: 0; visibility: hidden; transition: opacity var(--fast) var(--ease), visibility 0s var(--fast); }
         #power.on { opacity: 1; visibility: visible; transition: opacity var(--med) var(--ease), visibility 0s; }
         #power.on > * { animation: pop var(--med) var(--ease); }
         @keyframes pop { from { opacity: 0; transform: scale(.96); } }
         #power h2 { font: 400 2.3rem var(--serif); }
         #power p { font-size: 1.1rem; color: var(--soft); min-height: 1.5em; }
+        #leet { z-index: 9; display: none; background: var(--ground); }
+        #leet.on { display: flex; animation: pop var(--med) var(--ease); }
+        #leet h2 { font: 400 3.4rem var(--serif); }
+        #leet p { font-size: 1.3rem; color: var(--soft); }
         #alarm { z-index: 10; display: none; background: var(--ground); }
         #alarm.on { display: flex; animation: flash 1s steps(1) infinite; }
         #alarm h2 { font: 400 3rem var(--serif); }
@@ -435,6 +439,7 @@
             </div>
         </div>
         <div id="shade" aria-hidden="true"></div>
+        <div id="leet" role="alertdialog" aria-labelledby="leet-text"><h2 id="leet-text">LeetCode</h2><p>No solution pushed today. Do one now.</p><button class="btn main" id="leet-ok">Got it</button></div>
         <div id="alarm" role="alertdialog" aria-labelledby="alarm-text"><h2 id="alarm-text"></h2><button class="btn main" id="alarm-stop">Stop</button></div>
     </div>
 
@@ -654,6 +659,19 @@
             else if ((view === 'storage' || view === 'system') && Date.now() - polled >= 4500) refresh();
         }, 5000);
 
+        // --- LeetCode: a full-screen reminder until a solution is pushed (leetcode.py decides when) ---
+        let leet = null;
+        async function pollLeet(dismiss) {
+            try {
+                const r = dismiss ? await post('/api/leetcode', {}) : await fetch('/api/leetcode', { signal: AbortSignal.timeout(8000) });
+                leet = await r.json();
+                $('leet').classList.toggle('on', leet.show);
+            } catch (e) { /* the reminder is optional */ }
+        }
+        $('leet-ok').addEventListener('click', () => pollLeet(true));
+        pollLeet();
+        setInterval(pollLeet, 30000);
+
         // --- Google Tasks and Calendar (read-only) ---
         const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
         // "2026-12-02" must be read as a local day, not as UTC midnight.
@@ -685,12 +703,14 @@
                 return `<li class="event"><span class="day"><b>${when.getDate()}</b><small>${days[when.getDay()].slice(0, 3)}</small></span>
                     <b>${esc(e.title)}</b><small>${dayName(when)}, ${e.allDay ? 'all day' : clockTime(when)}</small></li>`;
             }), missing || 'No events in the next 7 days.');
-            $('tasks').innerHTML = fill(a.tasks.map(t => {
+            const leetRow = !leet || !leet.configured ? [] : [`<li class="task"><b>LeetCode</b><small class="${leet.done ? '' : 'warn'}">${
+                leet.done ? 'Done today' : leet.error ? esc(leet.error) : 'Not done yet today'}</small></li>`];
+            $('tasks').innerHTML = fill(leetRow.concat(a.tasks.map(t => {
                 if (!t.due) return taskItem(t, t.list);
                 const due = localDay(t.due), today = dayStart(new Date());
                 const when = dayName(due).replace(/^(Today|Tomorrow|Yesterday)$/, w => w.toLowerCase());
                 return taskItem(t, `${due < today ? 'Overdue since' : 'Due'} ${when} · ${t.list}`, due < today ? 'bad' : +due === +today ? 'warn' : '');
-            }), missing || 'No open tasks.');
+            })), missing && !leetRow.length ? missing : 'No open tasks.');
             $('synced').className = a.state === 'ok' ? '' : 'warn';
             $('synced').textContent = a.updated
                 ? `${a.state === 'ok' ? 'Updated' : 'Not updating. Last update'} ${clockTime(new Date(a.updated * 1000))}` : '';
@@ -1163,7 +1183,7 @@
         const stage = document.querySelector('main');
         const settle = () => { document.body.classList.remove('dragging'); stage.style.transform = ''; };
         document.addEventListener('pointermove', e => {
-            if (!start || start.target.closest('.slider') || document.querySelector('#alarm.on, #power.on, #shade.off')) return;
+            if (!start || start.target.closest('.slider') || document.querySelector('#alarm.on, #leet.on, #power.on, #shade.off')) return;
             const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
             if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return;
             document.body.classList.add('dragging');
@@ -1172,7 +1192,7 @@
         document.addEventListener('pointercancel', () => { start = null; settle(); });
         document.addEventListener('pointerup', e => {
             settle();
-            if (!start || start.target.closest('.slider') || document.querySelector('#alarm.on, #power.on, #shade.off')) return;
+            if (!start || start.target.closest('.slider') || document.querySelector('#alarm.on, #leet.on, #power.on, #shade.off')) return;
             const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
             start = null;
             if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) {

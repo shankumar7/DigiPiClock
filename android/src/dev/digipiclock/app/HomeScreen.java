@@ -44,6 +44,17 @@ final class HomeScreen {
 
         LinearLayout storage = app.add(ui.column());
 
+        Ui.Control leet = ui.control(R.drawable.ic_check, "LeetCode", () -> app.startActivity(
+                new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Nag.PAGE))));
+        leet.view.setVisibility(android.view.View.GONE);
+        ui.into(app.add(ui.group()), leet.view);
+        app.work(() -> app.api.get("/api/leetcode"), l -> {
+            if (!l.optBoolean("configured")) return;
+            leet.view.setVisibility(android.view.View.VISIBLE);
+            leet.state(l.optBoolean("done") ? "Done today" : !l.isNull("error") ? l.getString("error") : "Not done yet today", l.optBoolean("done"));
+            if (l.optBoolean("done")) app.getSystemService(android.app.NotificationManager.class).cancel(3);
+        }, why -> { });
+
         app.add(ui.label("Controls"));
         LinearLayout controls = app.add(ui.group());
         Ui.Control fan = ui.control(R.drawable.ic_fan, "Fan", () -> app.show(MainActivity.REMOTE));

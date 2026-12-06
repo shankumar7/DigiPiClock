@@ -67,6 +67,7 @@ Captured in an Android emulator with sample data. [Download the app](https://git
 | **NAS** (optional) | Password-protected file shares from USB drives, with a Storage view | One or more USB drives |
 | **Android app** (optional) | File manager, sharing, suggested file names, remote control and printing from your phone, anywhere | An Android 11+ phone and Tailscale |
 | **Cast** (optional) | Play a video from the NAS or your phone on the Pi's screen, or mirror your phone's screen | VLC and ffmpeg on the Pi, and Tailscale on the phone |
+| **LeetCode reminder** (optional) | A full-screen reminder on the clock and a notification on your phone every 2 hours from 9:00 to 22:00, until a new solution is pushed to your GitHub repo | A read-only GitHub token |
 | **Remote access** (optional) | Reach your files away from home | A Tailscale account |
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
@@ -260,6 +261,8 @@ A small native app for your phone, from anywhere:
   time and shows its own indicator). Needs `sudo apt install vlc ffmpeg` on the Pi. A tap on the Pi's screen
   ends either one. Mirroring has no sound, shows nothing while the phone's screen is off and is black in apps
   that block screen capture. YouTube's own cast button does not work: this is not a Chromecast.
+- **LeetCode reminder:** see **LeetCode reminder** below. The phone asks the Pi whether today's solution is in and
+  keeps a notification up until it is; Home shows the state. Switch it off in Settings.
 - **Share from the Pi:** send files to WhatsApp, mail or any app. They are fetched to the app's private cache
   first, only the app you choose can read them, and copies older than a day are removed when DigiPi next starts.
 - **Suggested names (optional):** after an upload, or from a file's menu, the Pi suggests a better name; you
@@ -327,6 +330,20 @@ Printing needs the printing setup above. After updating the code on the Pi by ha
 `setup/` scripts, so a change that needs them is still done on the Pi. A `git clone` is only
 fast-forwarded; for a plain copy, the replaced files are kept in `~/.cache/digipi/previous`. If you fork,
 change `REPO` in `updater.py`.
+
+## LeetCode reminder (optional)
+
+Every 2 hours from 9:00 to 22:00 the clock shows a full-screen LeetCode card for 30 seconds (a tap dismisses it),
+the Tasks view lists a LeetCode row, and the phone keeps a notification up, until a commit **today** adds a new
+file inside a problem folder of your solutions repo (what LeetHub pushes; README and stats changes do not count).
+The Pi reads only the commit list, every 10 minutes at most.
+
+1. On GitHub: Settings > Developer settings > Fine-grained tokens > new, only your solutions repo,
+   permission **Contents: read-only**.
+2. On the Pi: `python3 ~/DigiPiClock/leetcode.py setup` asks for `owner/name` and the token (not shown), checks
+   them and saves them in `~/.config/digipi/` (readable only by you).
+
+If the Pi cannot reach GitHub it does not nag; the phone still reminds you.
 
 ## Google Tasks and Calendar (optional)
 
@@ -472,6 +489,7 @@ if the phone is on a guest or isolated network.
 | `kiosk.sh` | Opens Chromium full screen |
 | `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
 | `namer.py` | Suggests file names for the app |
+| `leetcode.py` | Checks GitHub for today's LeetCode solution |
 | `cast.py` | Plays videos and the phone's mirrored screen on the Pi |
 | `nastools.py` | Zip files and the search for duplicates |
 | `updater.py` | Updates the Pi from this repository when the app asks |
@@ -487,6 +505,7 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 | `~/.config/digipi/tv-cert.pem`, `tv-key.pem` | TV pairing; the key lets its holder control the TV |
 | `~/.config/digipi/display.json` | Brightness settings |
 | `~/.config/digipi/openrouter.key` | Your OpenRouter key, readable only by you |
+| `~/.config/digipi/github.key`, `leetcode.json` | Your read-only GitHub token and the repo name |
 
 ## Security
 

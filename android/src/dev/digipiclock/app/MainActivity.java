@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
         boolean again = state != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (again || !accept(getIntent())) show(prefs.getInt("start", HOME));
         settings.checkForUpdate(false);
+        Nag.schedule(this);
         if (!again) opening();
     }
 

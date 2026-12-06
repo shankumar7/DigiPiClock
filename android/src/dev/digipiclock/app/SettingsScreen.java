@@ -88,6 +88,10 @@ final class SettingsScreen {
                 on -> app.prefs.edit().putBoolean("thumbs", on).apply());
         toggle(card, "Look for app updates daily", app.prefs.getBoolean("auto", true),
                 on -> app.prefs.edit().putBoolean("auto", on).apply());
+        toggle(card, "LeetCode reminder every 2 hours", app.prefs.getBoolean("leetcode", true), on -> {
+            app.prefs.edit().putBoolean("leetcode", on).apply();
+            Nag.schedule(app);
+        });
         long kept = folderSize(app.getCacheDir());
         ui.gap(card, ui.button("Clear cached files (" + FilesScreen.size(kept) + ")", false, () -> {
             app.files.forget();
