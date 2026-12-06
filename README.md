@@ -234,7 +234,9 @@ Anyone on your local network or tailnet can print.
 A small native app for your phone, from anywhere:
 
 - **Home:** time, drive space, Pi health and one-tap shortcuts.
-- **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. Upload, new folder, search and sort are there too, as are rename, move, copy (also between drives), multi-select and delete. Thumbnails need `python3-pil` on the Pi.
+- **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. A header stays at the top with sort (name, date, size or type, either way round), search, list or grid view,
+  upload and new folder. Tap to open; hold an item to select several, then move, copy, delete, save them to the
+  phone, see details or get name suggestions. Thumbnails need `python3-pil` on the Pi.
 - **Suggested names (optional):** after an upload, or from a file's menu, the Pi suggests a better name; you
   edit it, accept it or skip. Nothing is renamed by itself. Photos and videos are named from the date inside
   the file (or in its old name), read on the Pi. For documents (PDF, text, Office) the start of the text, and

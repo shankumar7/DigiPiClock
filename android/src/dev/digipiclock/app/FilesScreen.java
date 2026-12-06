@@ -47,7 +47,9 @@ final class FilesScreen {
 
     private final MainActivity app;
     String folder = "";
-    private int sort; // name, newest, largest
+    private int sort; // name, newest, largest, type
+    private boolean reversed, searching = false;
+    private ImageView viewSwitch;
     private boolean bin = false; // looking at what was deleted
     private boolean selecting = false;
     private final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
@@ -90,19 +92,18 @@ final class FilesScreen {
         search = "";
         shown = PAGE;
         sort = preference("sort");
+        reversed = app.prefs.getBoolean("reversed", false);
+        searching = false;
+        viewSwitch = null;
+        list = null;
         if (bin) {
             showBin();
             return;
         }
         app.subtitle(!waiting.isEmpty() ? "Open the folder to upload into"
                 : !carried.isEmpty() ? "Open the folder it should go into"
-                : here.isEmpty() ? "Tap a file to view it" : "Hold anything for more");
-        if (!here.isEmpty()) {
-            app.add(trail(here));
-            app.add(ui.row(ui.button("New folder", false, this::newFolder),
-                    ui.button("Upload", true, () -> app.pick(MainActivity.PICK_UPLOAD)),
-                    ui.button(selecting ? "Done" : "Select", false, () -> select(!selecting))));
-        }
+                : here.isEmpty() ? "Tap a file to view it" : "");
+        bars(here);
         footer(here);
         final LinearLayout page = app.add(app.ui.column());
         final JSONObject before = seen.get(here);
@@ -165,11 +166,11 @@ final class FilesScreen {
             app.ui.gap(page, app.ui.text(here.isEmpty() ? "No drive is mounted on the Pi." : "This folder is empty.", 14.5f, Ui.SOFT, false), 8);
             return;
         }
-        if (!here.isEmpty() && entries.size() > 6) finder(page);
         selected.retainAll(paths(entries));
         list = app.ui.column();
         page.addView(list);
         fill();
+        if (selecting) bars(here); // what was selected may be gone
         if (here.isEmpty()) space();
     }
 
@@ -216,71 +217,191 @@ final class FilesScreen {
         t.setMinHeight(app.dp(48));
         t.setPadding(app.dp(8), 0, app.dp(8), 0);
         if (!current) app.ui.tap(t, () -> {
+            selecting = false;
+            selected.clear();
             folder = target;
             app.show(MainActivity.FILES);
         });
         return t;
     }
 
-    private void finder(LinearLayout page) {
-        EditText box = app.field("Search this folder", "", InputType.TYPE_CLASS_TEXT);
-        box.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+    // ---------------- the header ----------------
 
-            public void onTextChanged(CharSequence s, int a, int b, int c) { }
-
-            public void afterTextChanged(Editable s) {
-                search = s.toString().toLowerCase(Locale.ROOT).trim();
-                shown = PAGE;
-                fill();
-            }
+    /** Where you are and what can be done here; while selecting, how many are selected. */
+    private void bars(String here) {
+        app.tools.removeAllViews();
+        viewSwitch = null;
+        if (here.isEmpty() || bin) return;
+        LinearLayout line = new LinearLayout(app);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        if (selecting) {
+            line.addView(tool(R.drawable.ic_close, "Stop selecting", Ui.INK, () -> select(false)));
+            TextView count = app.ui.text(selected.size() + " selected", 17, Ui.INK, true);
+            count.setPadding(app.dp(8), 0, 0, 0);
+            line.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
+            line.addView(word("Select all", () -> {
+                for (Entry e : entries) if (matches(e)) selected.add(e.path);
+                redraw();
+            }));
+            app.tools.addView(line);
+            return;
+        }
+        app.tools.addView(trail(here));
+        String[] by = {"Name", "Date", "Size", "Type"};
+        TextView order = word(by[sort], this::sortMenu);
+        android.graphics.drawable.Drawable way = app.getDrawable((sort == 0 || sort == 3) != reversed ? R.drawable.ic_up : R.drawable.ic_down);
+        way.setTint(Ui.ACCENT);
+        way.setBounds(0, 0, app.dp(16), app.dp(16));
+        order.setCompoundDrawables(null, null, way, null);
+        order.setCompoundDrawablePadding(app.dp(4));
+        order.setContentDescription("Sorted by " + by[sort] + ". Change");
+        line.addView(order);
+        line.addView(new View(app), new LinearLayout.LayoutParams(0, 1, 1));
+        line.addView(tool(R.drawable.ic_search, "Search this folder", Ui.INK, () -> {
+            searching = !searching;
+            search = "";
+            bars(folder);
+            if (list != null) fill();
+        }));
+        viewSwitch = tool(R.drawable.ic_grid, "Grid view", Ui.INK, () -> {
+            app.prefs.edit().putInt("view", grid() ? 1 : 2).apply();
+            if (list != null) fill();
         });
-        app.ui.gap(page, box, 8);
-        boolean dated = entries.get(0).time > 0; // an older Pi does not send dates
-        app.ui.gap(page, app.ui.segments(dated ? new String[]{"Name", "Newest", "Largest"} : new String[]{"Name", "Largest"},
-                dated ? sort : (sort == 2 ? 1 : 0), i -> {
-                    sort = dated || i == 0 ? i : 2;
-                    app.prefs.edit().putInt("sort", sort).apply();
-                    fill();
-                }), 8);
+        line.addView(viewSwitch);
+        line.addView(tool(R.drawable.ic_upload, "Upload", Ui.ACCENT, () -> app.pick(MainActivity.PICK_UPLOAD)));
+        line.addView(tool(R.drawable.ic_more, "More", Ui.INK, () -> app.ui.menu("This folder",
+                new String[]{"New folder", "Select", "Refresh"}, new Runnable[]{this::newFolder, () -> select(true), () -> {
+                    seen.remove(folder);
+                    app.show(MainActivity.FILES);
+                }})));
+        app.tools.addView(line);
+        showSwitch();
+        if (searching) {
+            EditText box = app.field("Search this folder", search, InputType.TYPE_CLASS_TEXT);
+            box.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+
+                public void onTextChanged(CharSequence s, int a, int b, int c) { }
+
+                public void afterTextChanged(Editable s) {
+                    search = s.toString().toLowerCase(Locale.ROOT).trim();
+                    shown = PAGE;
+                    if (list != null) fill();
+                }
+            });
+            app.ui.gap(app.tools, box, 4);
+            box.requestFocus();
+        }
+    }
+
+    private ImageView tool(int image, String name, int tint, Runnable action) {
+        ImageView v = app.ui.icon(image, tint);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        v.setContentDescription(name);
+        v.setPadding(app.dp(12), app.dp(12), app.dp(12), app.dp(12));
+        v.setBackground(app.ui.pressable(0, 24));
+        v.setLayoutParams(new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
+        app.ui.tap(v, action);
+        return v;
+    }
+
+    private TextView word(String label, Runnable action) {
+        TextView t = app.ui.text(label, 14.5f, Ui.ACCENT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(app.dp(48));
+        t.setPadding(app.dp(8), 0, app.dp(8), 0);
+        t.setBackground(app.ui.pressable(0, 12));
+        app.ui.tap(t, action);
+        return t;
+    }
+
+    private void sortMenu() {
+        String[] labels = {"Name", "Date", "Size", "Type"};
+        Runnable[] does = new Runnable[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int chosen = i;
+            if (i == sort) labels[i] += " · reverse the order";
+            does[i] = () -> {
+                reversed = chosen == sort && !reversed;
+                sort = chosen;
+                app.prefs.edit().putInt("sort", sort).putBoolean("reversed", reversed).apply();
+                bars(folder);
+                if (list != null) fill();
+            };
+        }
+        app.ui.menu("Sort by", labels, does);
+    }
+
+    /** Chosen by hand, or automatically: documents read best as rows, a folder of photos as a grid. */
+    private boolean grid() {
+        int view = preference("view"); // automatic, list, grid
+        if (folder.isEmpty() || view == 1) return false;
+        if (view == 2) return true;
+        int pictures = 0, files = 0;
+        for (Entry e : entries) {
+            if (e.dir) continue;
+            files++;
+            Kind k = Kind.of(e.name);
+            if (k == Kind.IMAGE || k == Kind.VIDEO) pictures++;
+        }
+        return files > 0 && pictures * 3 >= files * 2;
+    }
+
+    /** The button shows the view it would change to. */
+    private void showSwitch() {
+        if (viewSwitch == null) return;
+        boolean now = grid();
+        viewSwitch.setImageResource(now ? R.drawable.ic_list : R.drawable.ic_grid);
+        viewSwitch.setContentDescription(now ? "List view" : "Grid view");
+    }
+
+    private boolean matches(Entry e) {
+        return search.isEmpty() || e.name.toLowerCase(Locale.ROOT).contains(search);
+    }
+
+    private void redraw() {
+        bars(folder);
+        footer(folder);
+        if (list != null) fill();
+    }
+
+    private void toggle(Entry e) {
+        if (!selected.remove(e.path)) selected.add(e.path);
+        redraw();
     }
 
     private void fill() {
         Ui ui = app.ui;
         list.removeAllViews();
+        showSwitch();
         List<Entry> wanted = new ArrayList<>();
-        int pictures = 0, files = 0;
-        for (Entry e : entries) {
-            if (!search.isEmpty() && !e.name.toLowerCase(Locale.ROOT).contains(search)) continue;
-            wanted.add(e);
-            if (!e.dir) {
-                files++;
-                Kind k = Kind.of(e.name);
-                if (k == Kind.IMAGE || k == Kind.VIDEO) pictures++;
-            }
-        }
-        if (sort == 1) wanted.sort((a, b) -> a.dir != b.dir ? (a.dir ? -1 : 1) : Long.compare(b.time, a.time));
-        else if (sort == 2) wanted.sort((a, b) -> a.dir != b.dir ? (a.dir ? -1 : 1) : Long.compare(b.size, a.size));
+        for (Entry e : entries) if (matches(e)) wanted.add(e);
         if (wanted.isEmpty()) {
             ui.gap(list, ui.text("Nothing here matches.", 14.5f, Ui.SOFT, false), 8);
             return;
         }
-        // folders and documents read best as rows; a folder of photos as a grid
-        int view = preference("view"); // automatic, list, grid
-        boolean grid = !folder.isEmpty() && files > 0 && (view == 2 || view == 0 && pictures * 3 >= files * 2);
-        List<Entry> tiles = new ArrayList<>();
-        int count = Math.min(shown, wanted.size());
-        LinearLayout rows = ui.group();
-        for (int i = 0; i < count; i++) {
-            Entry e = wanted.get(i);
-            if (grid && !e.dir) tiles.add(e);
-            else ui.into(rows, row(e, wanted));
+        if (!folder.isEmpty()) {
+            java.util.Comparator<Entry> order = (a, b) -> a.name.compareToIgnoreCase(b.name);
+            if (sort == 1) order = ((java.util.Comparator<Entry>) (a, b) -> Long.compare(b.time, a.time)).thenComparing(order);
+            else if (sort == 2) order = ((java.util.Comparator<Entry>) (a, b) -> Long.compare(b.size, a.size)).thenComparing(order);
+            else if (sort == 3) order = java.util.Comparator.<Entry, String>comparing(e -> Kind.extension(e.name)).thenComparing(order);
+            if (reversed) order = order.reversed();
+            final java.util.Comparator<Entry> within = order;
+            wanted.sort((a, b) -> a.dir != b.dir ? (a.dir ? -1 : 1) : within.compare(a, b)); // folders stay on top
         }
-        if (rows.getChildCount() > 0) ui.gap(list, rows, 12);
-        for (int i = 0; i < tiles.size(); i += 3) {
-            View[] three = new View[3];
-            for (int j = 0; j < 3; j++) three[j] = i + j < tiles.size() ? tile(tiles.get(i + j), wanted) : new View(app);
-            ui.gap(list, ui.row(three), i == 0 ? 12 : 10);
+        int count = Math.min(shown, wanted.size());
+        if (grid()) {
+            for (int i = 0; i < count; i += 3) {
+                View[] three = new View[3];
+                for (int j = 0; j < 3; j++) three[j] = i + j < count ? tile(wanted.get(i + j), wanted) : new View(app);
+                LinearLayout line = ui.row(three);
+                line.setGravity(Gravity.TOP);
+                ui.gap(list, line, 12);
+            }
+        } else {
+            LinearLayout rows = ui.group();
+            for (int i = 0; i < count; i++) ui.into(rows, row(wanted.get(i), wanted));
+            ui.gap(list, rows, 12);
         }
         if (count < wanted.size()) {
             ui.gap(list, ui.button("Show more (" + (wanted.size() - count) + " left)", false, () -> {
@@ -303,8 +424,8 @@ final class FilesScreen {
         TextView name = ui.text(folder.isEmpty() ? e.name.toUpperCase(Locale.ROOT) : e.name, 15.5f, Ui.INK, true);
         name.setMaxLines(2);
         words.addView(name);
-        words.addView(ui.text((selected.contains(e.path) ? "Selected · " : "")
-                + (e.dir ? (folder.isEmpty() ? "Drive" : "Folder") : size(e.size)), 13, selected.contains(e.path) ? Ui.ACCENT : Ui.SOFT, false));
+        words.addView(ui.text(e.dir ? (folder.isEmpty() ? "Drive" : "Folder")
+                : size(e.size) + (e.time > 0 ? " · " + day(e.time) : ""), 13, Ui.SOFT, false));
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (!folder.isEmpty() && !selecting) {
             ImageView more = ui.icon(R.drawable.ic_more, Ui.SOFT);
@@ -315,6 +436,7 @@ final class FilesScreen {
             ui.tap(more, () -> actions(e));
             line.addView(more, new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
         }
+        if (selecting) line.addView(mark(e), new LinearLayout.LayoutParams(app.dp(28), app.dp(28)));
         if (folder.isEmpty()) {
             line.setTag(e.name);
             words.setTag("words");
@@ -344,16 +466,33 @@ final class FilesScreen {
             p.setMargins(app.dp(6), 0, 0, app.dp(6));
             box.addView(mark, p);
         }
-        if (selected.contains(e.path)) {
-            ImageView tick = app.ui.icon(R.drawable.ic_check, Ui.ON_ACCENT);
-            tick.setPadding(app.dp(5), app.dp(5), app.dp(5), app.dp(5));
-            tick.setBackground(app.ui.shape(Ui.ACCENT, 14));
-            box.addView(tick, new FrameLayout.LayoutParams(app.dp(28), app.dp(28), Gravity.TOP | Gravity.END));
-        }
-        box.setSelected(selected.contains(e.path));
-        box.setContentDescription(e.name + ", " + size(e.size));
-        act(box, e, around);
-        return box;
+        if (selecting) box.addView(mark(e), new FrameLayout.LayoutParams(app.dp(28), app.dp(28), Gravity.TOP | Gravity.END));
+        LinearLayout whole = app.ui.column();
+        whole.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        TextView name = app.ui.text(e.name, 12, selected.contains(e.path) ? Ui.ACCENT : Ui.INK, false);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER_HORIZONTAL);
+        name.setPadding(app.dp(2), app.dp(5), app.dp(2), app.dp(2));
+        whole.addView(name);
+        whole.setBackground(app.ui.pressable(selected.contains(e.path) ? 0xFF3D3522 : 0, 12));
+        whole.setSelected(selected.contains(e.path));
+        whole.setContentDescription(e.name + (e.dir ? ", folder" : ", " + size(e.size)));
+        act(whole, e, around);
+        return whole;
+    }
+
+    /** A filled tick when selected, an empty circle when not. */
+    private View mark(Entry e) {
+        boolean on = selected.contains(e.path);
+        ImageView v = app.ui.icon(on ? R.drawable.ic_check : R.drawable.ic_circle, on ? Ui.ON_ACCENT : Ui.INK);
+        v.setPadding(app.dp(5), app.dp(5), app.dp(5), app.dp(5));
+        if (on) v.setBackground(app.ui.shape(Ui.ACCENT, 14));
+        return v;
+    }
+
+    private static String day(long seconds) {
+        return new java.text.SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(new java.util.Date(seconds * 1000));
     }
 
     /** A picture's own thumbnail where the Pi can make one; otherwise a folder or the file's type. */
@@ -366,12 +505,11 @@ final class FilesScreen {
             ImageView icon = new ImageView(app);
             icon.setImageResource(R.drawable.ic_folder);
             icon.setColorFilter(Ui.ACCENT);
-            box.addView(icon, new FrameLayout.LayoutParams(app.dp(24), app.dp(24), Gravity.CENTER));
+            box.addView(icon, new FrameLayout.LayoutParams(app.dp(side == 0 ? 44 : 24), app.dp(side == 0 ? 44 : 24), Gravity.CENTER));
             return box;
         }
         String type = Kind.extension(e.name).toUpperCase(Locale.ROOT);
-        // a grid tile has no caption, so until (unless) its picture arrives it says which file it is
-        TextView label = ui.text(side == 0 ? e.name : type.isEmpty() || type.length() > 4 ? "FILE" : type, side == 0 ? 12 : 11, Ui.ACCENT, true);
+        TextView label = ui.text(type.isEmpty() || type.length() > 4 ? "FILE" : type, side == 0 ? 15 : 11, Ui.ACCENT, true);
         label.setGravity(Gravity.CENTER);
         label.setPadding(app.dp(4), 0, app.dp(4), 0);
         label.setMaxLines(3);
@@ -431,9 +569,7 @@ final class FilesScreen {
     private void act(View v, Entry e, List<Entry> around) {
         app.ui.tap(v, () -> {
             if (selecting) {
-                if (!selected.remove(e.path)) selected.add(e.path);
-                footer(folder);
-                fill();
+                toggle(e);
                 return;
             }
             if (e.dir) {
@@ -452,7 +588,13 @@ final class FilesScreen {
             app.openViewer(items, at);
         });
         if (!folder.isEmpty()) v.setOnLongClickListener(view -> { // a drive itself cannot be changed
-            actions(e);
+            if (!waiting.isEmpty() || !carried.isEmpty()) return true; // choosing a destination
+            if (selecting) {
+                toggle(e);
+            } else {
+                selected.add(e.path);
+                select(true);
+            }
             return true;
         });
     }
@@ -489,6 +631,8 @@ final class FilesScreen {
         does.add(() -> carry(one, true));
         labels.add("Delete");
         does.add(() -> delete(one, e.name));
+        labels.add("Details");
+        does.add(() -> details(one));
         labels.add("Select several");
         does.add(() -> {
             selected.add(e.path);
@@ -500,7 +644,80 @@ final class FilesScreen {
     private void select(boolean on) {
         selecting = on;
         if (!on) selected.clear();
-        app.show(MainActivity.FILES);
+        searching &= !on;
+        redraw();
+    }
+
+    private List<Entry> chosen(List<String> paths) {
+        List<Entry> all = new ArrayList<>();
+        for (Entry e : entries) if (paths.contains(e.path)) all.add(e);
+        return all;
+    }
+
+    private static String counted(int n, String what) {
+        return n + " " + what + (n == 1 ? "" : "s");
+    }
+
+    private void details(List<String> paths) {
+        List<Entry> of = chosen(paths);
+        if (of.isEmpty()) return;
+        Entry first = of.get(0);
+        long bytes = 0;
+        int folders = 0;
+        for (Entry e : of) {
+            if (e.dir) folders++;
+            else bytes += e.size;
+        }
+        String where = first.path.substring(0, first.path.lastIndexOf('/'));
+        String words = of.size() == 1
+                ? first.name + "\n\nIn: " + where + (first.dir ? "\nFolder" : "\nSize: " + size(first.size) + " (" + first.size + " bytes)")
+                + (first.time > 0 ? "\nChanged: " + new java.text.SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
+                .format(new java.util.Date(first.time * 1000)) : "")
+                : counted(of.size() - folders, "file") + ", " + counted(folders, "folder") + "\nFiles total " + size(bytes)
+                + (folders > 0 ? " (what is inside folders is not counted)" : "") + "\nIn: " + where;
+        app.ui.sheet("Details", app.ui.text(words, 14, Ui.SOFT, false), "Close", null, null, null);
+    }
+
+    /** What can be done with the selection besides moving, copying and deleting it. */
+    private void others(List<String> paths) {
+        List<Entry> of = chosen(paths);
+        if (of.isEmpty()) return;
+        List<Entry> files = new ArrayList<>();
+        List<String> filePaths = new ArrayList<>();
+        for (Entry e : of) {
+            if (e.dir) continue;
+            files.add(e);
+            filePaths.add(e.path);
+        }
+        List<String> labels = new ArrayList<>();
+        List<Runnable> does = new ArrayList<>();
+        if (of.size() == 1) {
+            labels.add("Rename");
+            does.add(() -> rename(of.get(0)));
+        }
+        if (!files.isEmpty()) {
+            labels.add("Save to phone");
+            does.add(() -> {
+                for (Entry e : files) download(e.path, e.name, e.size);
+            });
+            labels.add(files.size() == 1 ? "Suggest a name" : "Suggest names");
+            does.add(() -> suggest(filePaths, false));
+            if (of.size() == 1 && Kind.of(of.get(0).name) == Kind.IMAGE) {
+                labels.add("Name by what is in it");
+                does.add(() -> suggest(filePaths, true));
+            }
+        }
+        labels.add("Details");
+        does.add(() -> details(paths));
+        Runnable[] done = new Runnable[does.size()];
+        for (int i = 0; i < done.length; i++) {
+            final Runnable action = does.get(i);
+            done[i] = () -> {
+                select(false);
+                action.run();
+            };
+        }
+        app.ui.menu(of.size() == 1 ? of.get(0).name : of.size() + " selected", labels.toArray(new String[0]), done);
     }
 
     /** The buttons under the list while something is selected or waiting to be put somewhere. */
@@ -529,15 +746,10 @@ final class FilesScreen {
                     + (carried.size() == 1 ? "here" : carried.size() + " here"), true, () -> put(here))));
         } else if (selecting && !here.isEmpty()) {
             app.footer.addView(ui.row(
-                    ui.button("All", false, () -> {
-                        selected.addAll(paths(entries));
-                        footer(here);
-                        fill();
-                    }),
                     ui.button("Move", false, () -> picked(p -> carry(p, false))),
                     ui.button("Copy", false, () -> picked(p -> carry(p, true))),
-                    ui.button("Delete" + (selected.isEmpty() ? "" : " " + selected.size()), true,
-                            () -> picked(p -> delete(p, p.size() + " items")))));
+                    ui.button("Delete", true, () -> picked(p -> delete(p, p.size() == 1 ? "1 item" : p.size() + " items"))),
+                    ui.button("More", false, () -> picked(this::others))));
         }
     }
 
@@ -773,6 +985,12 @@ final class FilesScreen {
         }
         if (selecting) {
             select(false);
+            return true;
+        }
+        if (searching) {
+            searching = false;
+            search = "";
+            redraw();
             return true;
         }
         if (folder.isEmpty()) return false;

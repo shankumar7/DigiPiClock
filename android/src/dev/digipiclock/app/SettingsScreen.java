@@ -83,7 +83,7 @@ final class SettingsScreen {
         card.addView(ui.serif("Preferences", 19));
         choice(card, "Open the app on", "start", new String[]{"Home", "Files", "Remote", "Print"});
         choice(card, "Show folders as", "view", new String[]{"Automatic", "List", "Grid"});
-        choice(card, "Sort files by", "sort", new String[]{"Name", "Newest", "Largest"});
+        choice(card, "Sort files by", "sort", new String[]{"Name", "Newest", "Largest", "Type"});
         toggle(card, "Picture previews", app.prefs.getBoolean("thumbs", true),
                 on -> app.prefs.edit().putBoolean("thumbs", on).apply());
         toggle(card, "Look for app updates daily", app.prefs.getBoolean("auto", true),

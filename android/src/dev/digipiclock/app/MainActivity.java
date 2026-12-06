@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private LinearLayout content, bar, transfers;
     /** Below the content and above the navigation, for a screen's main action. */
     LinearLayout footer;
+    LinearLayout tools; // a screen's own header, which stays put while it scrolls
     private View pill;
     private final ImageView[] icons = new ImageView[5];
     private final TextView[] labels = new TextView[5];
@@ -187,6 +188,9 @@ public class MainActivity extends Activity {
         header.addView(title);
         header.addView(subtitle);
         root.addView(header);
+        tools = ui.column();
+        tools.setPadding(dp(16), 0, dp(16), 0);
+        root.addView(tools);
 
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
@@ -310,6 +314,7 @@ public class MainActivity extends Activity {
         generation++;
         content.removeAllViews();
         footer.removeAllViews();
+        tools.removeAllViews();
         scroll.scrollTo(0, 0);
         boolean paired = api != null;
         title.setText(paired ? TITLES[tab] : "DigiPi");
