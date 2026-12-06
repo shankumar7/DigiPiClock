@@ -75,10 +75,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        ui = new Ui(this);
         prefs = getSharedPreferences("digipi", MODE_PRIVATE);
+        Theme.apply(prefs.getInt("theme", 0));
+        ui = new Ui(this);
+        paintWindow();
         connect();
         build();
+        barIcons();
         Viewer.wipe(this);
         trimThumbnails();
         Share.sweep(this);
@@ -87,6 +90,7 @@ public class MainActivity extends Activity {
         if (again || !accept(getIntent())) show(prefs.getInt("start", HOME));
         settings.checkForUpdate(false);
         Nag.schedule(this);
+        if (!again && prefs.getBoolean("match", false)) Look.push(this);
         if (!again) opening();
     }
 
@@ -230,9 +234,22 @@ public class MainActivity extends Activity {
 
     // ---------------- frame ----------------
 
+    /** The window behind the app, and dark or light icons in the status and navigation bars. */
+    private void paintWindow() {
+        getWindow().setBackgroundDrawable(Ui.ground());
+        getWindow().setStatusBarColor(Ui.GROUND);
+        getWindow().setNavigationBarColor(Ui.GROUND);
+    }
+
+    /** Dark icons on light themes; needs the content to be set first. */
+    private void barIcons() {
+        int icons = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        getWindow().getInsetsController().setSystemBarsAppearance(Ui.LIGHT ? icons : 0, icons);
+    }
+
     private void build() {
         LinearLayout root = ui.column();
-        root.setBackgroundColor(Ui.GROUND);
+        root.setBackground(Ui.ground());
 
         LinearLayout header = ui.column();
         header.setPadding(dp(22), dp(16), dp(22), dp(8));
@@ -306,7 +323,7 @@ public class MainActivity extends Activity {
         nav.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placePill(false));
         root.addView(nav, around);
         frame = new FrameLayout(this);
-        frame.setBackgroundColor(Ui.GROUND);
+        frame.setBackground(Ui.ground());
         screen = root;
         frame.addView(root);
         frame.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -619,7 +636,7 @@ public class MainActivity extends Activity {
         e.setInputType(type);
         e.setTextSize(17);
         e.setTextColor(Ui.INK);
-        e.setHintTextColor(0xFF7E877D);
+        e.setHintTextColor((Ui.SOFT & 0x00FFFFFF) | 0xAA000000);
         e.setPadding(dp(18), dp(15), dp(18), dp(15));
         e.setBackground(ui.shape(Ui.RAISE, 14));
         return e;

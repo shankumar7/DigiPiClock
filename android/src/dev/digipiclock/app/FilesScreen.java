@@ -457,7 +457,7 @@ final class FilesScreen {
         LinearLayout line = new LinearLayout(app);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(app.dp(12), app.dp(10), app.dp(14), app.dp(10));
-        line.setBackground(ui.pressable(selected.contains(e.path) ? 0xFF3D3522 : 0, 0));
+        line.setBackground(ui.pressable(selected.contains(e.path) ? Ui.SELECT : 0, 0));
         line.setSelected(selected.contains(e.path));
         line.addView(face(e, 48), new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
         LinearLayout words = ui.column();
@@ -501,7 +501,7 @@ final class FilesScreen {
             play.setBounds(0, 0, app.dp(12), app.dp(12));
             mark.setCompoundDrawables(play, null, null, null);
             mark.setCompoundDrawablePadding(app.dp(4));
-            mark.setBackground(app.ui.shape(0xCC0C1310, 8));
+            mark.setBackground(app.ui.shape(Ui.SCRIM, 8));
             mark.setPadding(app.dp(8), app.dp(3), app.dp(8), app.dp(3));
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
             p.setMargins(app.dp(6), 0, 0, app.dp(6));
@@ -516,7 +516,7 @@ final class FilesScreen {
         name.setGravity(Gravity.CENTER_HORIZONTAL);
         name.setPadding(app.dp(2), app.dp(5), app.dp(2), app.dp(2));
         whole.addView(name);
-        whole.setBackground(app.ui.pressable(selected.contains(e.path) ? 0xFF3D3522 : 0, 12));
+        whole.setBackground(app.ui.pressable(selected.contains(e.path) ? Ui.SELECT : 0, 12));
         whole.setSelected(selected.contains(e.path));
         whole.setContentDescription(e.name + (e.dir ? ", folder" : ", " + size(e.size)));
         act(whole, e, around);
@@ -528,7 +528,7 @@ final class FilesScreen {
         boolean on = selected.contains(e.path);
         ImageView v = app.ui.icon(on ? R.drawable.ic_check : R.drawable.ic_circle, on ? Ui.ON_ACCENT : Ui.INK);
         v.setPadding(app.dp(5), app.dp(5), app.dp(5), app.dp(5));
-        v.setBackground(app.ui.shape(on ? Ui.ACCENT : 0x880C1310, 14));
+        v.setBackground(app.ui.shape(on ? Ui.ACCENT : (Ui.SCRIM & 0x00FFFFFF) | 0x88000000, 14));
         return v;
     }
 
@@ -1271,7 +1271,7 @@ final class FilesScreen {
                 boolean on = selected.contains(path);
                 TextView line = ui.text((on ? "Delete · " : "Keep · ") + relative, 14, on ? Ui.WARN : Ui.INK, false);
                 line.setPadding(app.dp(14), app.dp(14), app.dp(14), app.dp(14));
-                line.setBackground(ui.pressable(on ? 0xFF3D3522 : 0, 0));
+                line.setBackground(ui.pressable(on ? Ui.SELECT : 0, 0));
                 ui.tap(line, () -> {
                     if (!selected.remove(path)) {
                         int left = 0;

@@ -142,7 +142,7 @@ final class PrintScreen {
         if (n.contains("cyan")) return 0xFF5FA8BC;
         if (n.contains("magenta")) return 0xFFB5658C;
         if (n.contains("yellow")) return 0xFFD9BC5C;
-        return n.contains("black") ? 0xFFD8D3C7 : Ui.ACCENT;
+        return n.contains("black") ? (Ui.LIGHT ? 0xFF2B2B2B : 0xFFD8D3C7) : Ui.ACCENT;
     }
 
     private void jobs(JSONArray jobs) throws org.json.JSONException {

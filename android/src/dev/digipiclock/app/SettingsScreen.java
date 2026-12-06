@@ -51,6 +51,7 @@ final class SettingsScreen {
                 : ui.button("Download and install", true, this::install), 16);
         app.add(update);
 
+        appearance();
         preferences();
 
         LinearLayout phone = ui.card();
@@ -75,6 +76,21 @@ final class SettingsScreen {
         ui.gap(pi, ui.button("Restart the Pi", false, () -> ui.sheet("Restart the Pi?", null, "Restart",
                 () -> app.command("/api/restart", "confirm", true))), 16);
         app.add(pi);
+    }
+
+    private void appearance() {
+        Ui ui = app.ui;
+        LinearLayout card = ui.card();
+        card.addView(ui.serif("Appearance", 19));
+        ui.gap(card, ui.text("Theme", 14, Ui.SOFT, false), 14);
+        ui.gap(card, ui.button(Theme.name(Ui.INDEX), false, () -> Look.picker(app)), 6);
+        toggle(card, "Match the clock to this theme", app.prefs.getBoolean("match", false), on -> {
+            app.prefs.edit().putBoolean("match", on).apply();
+            Look.push(app);
+        });
+        ui.gap(card, ui.text("When on, the clock on the Pi wears the same colours as this app. Its photo and time stay as they are.",
+                13, Ui.SOFT, false), 2);
+        app.add(card);
     }
 
     private void preferences() {
@@ -121,6 +137,9 @@ final class SettingsScreen {
         s.setTextColor(Ui.INK);
         s.setMinHeight(app.dp(52));
         s.setChecked(on);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new android.content.res.ColorStateList(states, new int[]{Ui.ACCENT, Ui.SOFT}));
+        s.setTrackTintList(new android.content.res.ColorStateList(states, new int[]{Ui.DIM, Ui.RAISE}));
         s.setOnCheckedChangeListener((v, now) -> set.accept(now));
         app.ui.gap(card, s, 8);
     }

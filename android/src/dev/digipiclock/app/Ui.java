@@ -29,9 +29,13 @@ import java.util.function.IntConsumer;
 /** The look of the app: one palette, one radius scale, one motion curve. Matches the clock. */
 final class Ui {
     // Bottle green, ivory and brass: quiet, warm, and one metal used sparingly.
-    static final int GROUND = 0xFF0C1310, SURFACE = 0xFF131C18, RAISE = 0xFF1C2822, LINE = 0xFF2B3A32,
+    // The colours are set by Theme.apply before anything is drawn; these are the original ones.
+    static int GROUND = 0xFF0C1310, SURFACE = 0xFF131C18, RAISE = 0xFF1C2822, LINE = 0xFF2B3A32,
             INK = 0xFFF2EDE1, SOFT = 0xFFA5ADA3, ACCENT = 0xFFC9AA71, ON_ACCENT = 0xFF171207, DEEP = 0xFF2A2C1F,
-            HAIR = 0x33C9AA71, OK = 0xFF93BF9C, WARN = 0xFFDFA35A, BAD = 0xFFD9806B;
+            HAIR = 0x33C9AA71, OK = 0xFF93BF9C, WARN = 0xFFDFA35A, BAD = 0xFFD9806B,
+            SELECT = 0xFF3D3522, SHEET = 0xFF18231E, DIM = 0xFF5A4D30, SCRIM = 0xCC0C1310, RIPPLE = 0x2AFFFFFF,
+            GROUND2 = 0, INDEX = 0, STYLE = 0;
+    static boolean LIGHT = false;
     static final PathInterpolator EASE = new PathInterpolator(.23f, 1f, .32f, 1f);
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT, FILL = ViewGroup.LayoutParams.MATCH_PARENT;
 
@@ -45,20 +49,64 @@ final class Ui {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
+    static int lighten(int color, float by) {
+        return Theme.mix(0xFFFFFFFF, color, by);
+    }
+
+    static int darken(int color, float by) {
+        return Theme.mix(0xFF000000, color, by);
+    }
+
+    /** The page behind everything: a flat colour, or a slow gradient for the glass looks. */
+    static android.graphics.drawable.Drawable ground() {
+        if (GROUND2 == 0) return new ColorDrawable(GROUND);
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{GROUND, GROUND2});
+    }
+
     GradientDrawable shape(int color, float radius) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(radius));
+        d.setCornerRadius(dp(radius * (STYLE == Theme.CLAY ? 1.35f : STYLE == Theme.OUTLINE ? .3f : STYLE == Theme.SKEU ? .8f : 1f)));
+        if ((STYLE == Theme.CLAY || STYLE == Theme.SKEU) && (color >>> 24) == 0xFF) { // lit from above
+            d.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            d.setColors(STYLE == Theme.SKEU ? new int[]{lighten(color, .16f), darken(color, .14f)}
+                    : new int[]{lighten(color, .12f), darken(color, .05f)});
+        } else {
+            d.setColor(color);
+        }
         return d;
+    }
+
+    /** Raised styles lift their panels and buttons off the page with a soft shadow. */
+    <T extends View> T lift(T view, float height) {
+        if (STYLE == Theme.CLAY || STYLE == Theme.SKEU || STYLE == Theme.NEU) view.setElevation(dp(height));
+        return view;
     }
 
     // Shape scale: controls are round, panels 20, pictures 12.
     static final int PANEL = 20;
 
-    /** A surface with a fine brass edge. */
+    /** A surface with an edge that suits the style: a fine brass line, glass rim, bevel or heavy outline. */
     GradientDrawable framed(int color, float radius) {
         GradientDrawable d = shape(color, radius);
-        d.setStroke(Math.max(1, dp(.7f)), HAIR);
+        switch (STYLE) {
+            case Theme.CLAY:
+                break;
+            case Theme.GLASS:
+                d.setColor((color & 0x00FFFFFF) | 0x66000000);
+                d.setStroke(Math.max(1, dp(1f)), (INK & 0x00FFFFFF) | 0x33000000);
+                break;
+            case Theme.SKEU:
+                d.setStroke(Math.max(1, dp(1.2f)), LINE);
+                break;
+            case Theme.NEU:
+                d.setStroke(Math.max(1, dp(1f)), lighten(color, LIGHT ? .7f : .12f));
+                break;
+            case Theme.OUTLINE:
+                d.setStroke(dp(2f), LINE);
+                break;
+            default:
+                d.setStroke(Math.max(1, dp(.7f)), HAIR);
+        }
         return d;
     }
 
@@ -70,7 +118,7 @@ final class Ui {
     }
 
     RippleDrawable pressable(int color, float radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x2AFFFFFF), shape(color, radius), shape(0xFFFFFFFF, radius));
+        return new RippleDrawable(ColorStateList.valueOf(RIPPLE), shape(color, radius), shape(0xFFFFFFFF, radius));
     }
 
     /** Shrinks a little under the finger and springs back; a short haptic confirms the tap. */
@@ -108,7 +156,7 @@ final class Ui {
         b.setPadding(dp(10), dp(8), dp(10), dp(8));
         b.setBackground(pressable(primary ? ACCENT : RAISE, 26));
         tap(b, action);
-        return b;
+        return lift(b, 3);
     }
 
     LinearLayout column() {
@@ -121,7 +169,7 @@ final class Ui {
         LinearLayout box = column();
         box.setPadding(dp(18), dp(18), dp(18), dp(18));
         box.setBackground(framed(SURFACE, PANEL));
-        return box;
+        return lift(box, 4);
     }
 
     /** The name of a group of things. */
@@ -167,7 +215,7 @@ final class Ui {
         LinearLayout box = column();
         box.setBackground(framed(SURFACE, PANEL));
         box.setClipToOutline(true);
-        return box;
+        return lift(box, 4);
     }
 
     <T extends View> T into(LinearLayout group, T row) {
@@ -323,7 +371,7 @@ final class Ui {
         SeekBar bar = new SeekBar(context);
         bar.setMax(100);
         LayerDrawable track = new LayerDrawable(new android.graphics.drawable.Drawable[]{
-                shape(RAISE, 14), new ClipDrawable(shape(0xFF5A4D30, 14), Gravity.START, ClipDrawable.HORIZONTAL)});
+                shape(RAISE, 14), new ClipDrawable(shape(DIM, 14), Gravity.START, ClipDrawable.HORIZONTAL)});
         track.setId(0, android.R.id.background);
         track.setId(1, android.R.id.progress);
         bar.setProgressDrawable(track);
@@ -365,7 +413,7 @@ final class Ui {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = column();
         box.setPadding(dp(20), dp(22), dp(20), dp(20));
-        box.setBackground(framed(0xFF18231E, 22));
+        box.setBackground(framed(SHEET, 22));
         box.addView(text(question, 18, INK, true));
         if (extra != null) gap(box, extra, 14);
         View refuse = button(no, false, () -> {
@@ -398,7 +446,7 @@ final class Ui {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = column();
         box.setPadding(dp(20), dp(22), dp(20), dp(20));
-        box.setBackground(framed(0xFF18231E, 22));
+        box.setBackground(framed(SHEET, 22));
         TextView head = text(title, 17, INK, true);
         head.setMaxLines(2);
         box.addView(head);
