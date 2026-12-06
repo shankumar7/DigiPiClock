@@ -638,6 +638,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'PUT' or url.path == '/api/print':
             self.close_connection = True  # never reuse a connection that carried a file
         try:
+            if url.path == '/hook/leetcode' and self.command == 'POST':  # its own key, which opens nothing else
+                if not leetcode.hook_ok(self.headers.get('Authorization')):
+                    time.sleep(1)
+                    return self.reply({'error': 'Not allowed.'}, 401)
+                return self.reply(leetcode.refresh())
             if url.path != '/pair' and not allowed(self.headers.get('Authorization')):
                 time.sleep(1)  # slows down guessing
                 return self.reply({'error': 'Pair this phone first.'}, 401)

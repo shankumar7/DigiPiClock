@@ -2,6 +2,7 @@
 """Has a LeetCode solution been pushed to your GitHub repo today? Read only: it never writes to GitHub.
 
   python3 leetcode.py setup    save the repo (owner/name) and a read-only GitHub token (not shown as you type)
+  python3 leetcode.py hook     make the key a GitHub Action uses to ask for a recheck
   python3 leetcode.py          print today's state
 
 A solution counts when a commit today adds a new file inside a problem folder (what LeetHub does).
@@ -9,9 +10,11 @@ The token is a fine-grained one with only "Contents: read" on that one repo, kep
 """
 import datetime
 import getpass
+import hmac
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
 import threading
@@ -21,10 +24,12 @@ import urllib.request
 
 DIR = os.path.expanduser('~/.config/digipi')
 CONFIG, KEY = os.path.join(DIR, 'leetcode.json'), os.path.join(DIR, 'github.key')
+HOOK = os.path.join(DIR, 'hook.key')  # lets a GitHub Action ask for a recheck, and do nothing else
 FROM, TO, EVERY, SHOWN = 9, 22, 2 * 3600, 30  # nag between 9:00 and 22:00, every 2 hours, for 30 seconds
 CACHE = 600
 _lock = threading.Lock()
 _kept = {'at': 0, 'state': None}
+_forced = [0.0]
 _nag = {'at': 0, 'open': False, 'day': None}
 
 
@@ -48,9 +53,9 @@ def fetch(path, token):
 
 
 def solved(files):
-    """A new file in a problem folder; the folder's README and the stats file do not count."""
-    return any(f.get('status') == 'added' and '/' in f.get('filename', '') and not f['filename'].lower().endswith('readme.md')
-               for f in files)
+    """A new file in a problem folder; READMEs, the stats file and dot folders such as .github do not count."""
+    return any(f.get('status') == 'added' and '/' in f.get('filename', '') and not f['filename'].startswith('.')
+               and not f['filename'].lower().endswith('readme.md') for f in files)
 
 
 def latest(repo, token, get=fetch):
@@ -80,6 +85,31 @@ def state(force=False, get=fetch, today=datetime.date.today):
             out = {'configured': True, 'last': (_kept['state'] or {}).get('last'), 'error': 'GitHub cannot be reached.'}
         _kept.update(at=time.monotonic(), state=out)
         return dict(out, done=out['last'] == str(today()))
+
+
+def hook_ok(header):
+    try:
+        with open(HOOK) as f:
+            secret = f.read().strip()
+    except OSError:
+        return False
+    return bool(secret) and bool(header) and header.startswith('Bearer ') and hmac.compare_digest(header[7:], secret)
+
+
+def refresh(get=fetch):
+    """A recheck now, at most once every 20 seconds (GitHub's own limits are generous but not endless)."""
+    again = time.monotonic() - _forced[0] > 20
+    if again:
+        _forced[0] = time.monotonic()
+    return state(force=again, get=get)
+
+
+def make_hook():
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    secret = secrets.token_urlsafe(32)
+    with os.fdopen(os.open(HOOK, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+        f.write(secret + '\n')
+    print('Saved. Put this in the GitHub secret PI_HOOK_KEY (shown once):\n' + secret)
 
 
 def screen(dismiss=False, now=None, get=fetch):
@@ -122,13 +152,17 @@ def save():
 
 
 def selftest():
-    global CONFIG, KEY
-    saved = CONFIG, KEY
+    global CONFIG, KEY, HOOK
+    saved = CONFIG, KEY, HOOK
     assert solved([{'status': 'added', 'filename': '0001-two-sum/two-sum.py'}])
     assert not solved([{'status': 'added', 'filename': '0001-two-sum/README.md'}, {'status': 'modified', 'filename': '0001-two-sum/a.py'},
+                       {'status': 'added', 'filename': '.github/workflows/pi.yml'},
                        {'status': 'added', 'filename': 'stats.json'}])
     with tempfile.TemporaryDirectory() as top:
-        CONFIG, KEY = os.path.join(top, 'c.json'), os.path.join(top, 'k')
+        CONFIG, KEY, HOOK = os.path.join(top, 'c.json'), os.path.join(top, 'k'), os.path.join(top, 'h')
+        assert not hook_ok('Bearer x')
+        open(HOOK, 'w').write('s3cret\n')
+        assert hook_ok('Bearer s3cret') and not hook_ok('Bearer s3cre') and not hook_ok(None) and not hook_ok('s3cret')
         try:
             assert state(force=True)['configured'] is False
             json.dump({'repo': 'me/Leetcode'}, open(CONFIG, 'w'))
@@ -154,13 +188,15 @@ def selftest():
             assert screen(dismiss=True, now=at(10), get=none)['show'] is False
             assert not screen(now=at(10), get=none)['show']
         finally:
-            CONFIG, KEY = saved
+            CONFIG, KEY, HOOK = saved
     print('leetcode selftest ok')
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--selftest']:
         selftest()
+    elif sys.argv[1:] == ['hook']:
+        make_hook()
     elif sys.argv[1:] == ['setup']:
         save()
     elif len(sys.argv) == 1:
