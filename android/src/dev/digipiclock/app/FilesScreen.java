@@ -105,10 +105,6 @@ final class FilesScreen {
         }
         footer(here);
         final LinearLayout page = app.add(app.ui.column());
-        if (here.isEmpty()) ui.gap(app.add(ui.column()), ui.listRow(R.drawable.ic_bin, "Recycle bin", "Restore or remove deleted files", () -> {
-            bin = true;
-            app.show(MainActivity.FILES);
-        }), 8);
         final JSONObject before = seen.get(here);
         Loader waiting = null;
         if (before != null) {
@@ -121,6 +117,13 @@ final class FilesScreen {
             page.addView(waiting = new Loader(app));
         }
         final Loader loader = waiting;
+        if (here.isEmpty()) {
+            LinearLayout more = app.add(ui.group());
+            ui.into(more, ui.listRow(R.drawable.ic_bin, "Recycle bin", "Restore or remove deleted files", () -> {
+                bin = true;
+                app.show(MainActivity.FILES);
+            }));
+        }
         app.work(() -> app.api.get("/api/files?path=" + Api.encode(here)), reply -> {
             if (loader != null) page.removeView(loader);
             seen.put(here, reply);
@@ -180,12 +183,8 @@ final class FilesScreen {
                 View line = drives.findViewWithTag(d.getString("name").toLowerCase(Locale.ROOT));
                 if (line == null || d.optLong("total") == 0) continue;
                 LinearLayout words = line.findViewWithTag("words");
-                android.widget.ProgressBar bar = new android.widget.ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal);
-                bar.setMax(100);
-                bar.setProgress((int) Math.round(d.optDouble("percent")));
-                bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-                bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.LINE));
-                words.addView(bar, new LinearLayout.LayoutParams(-1, app.dp(14)));
+                app.ui.gap(words, app.ui.meter((int) Math.round(d.optDouble("percent")), Ui.ACCENT), 8);
+                words.setPadding(app.dp(14), 0, 0, 0);
                 words.addView(app.ui.text(size(d.optLong("free")) + " free of " + size(d.optLong("total")), 12.5f, Ui.SOFT, false));
             }
         }, why -> { });
@@ -201,7 +200,7 @@ final class FilesScreen {
         StringBuilder path = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
             path.append(i == 0 ? "" : "/").append(parts[i]);
-            line.addView(ui.text("›", 18, Ui.SOFT, false));
+            line.addView(ui.icon(R.drawable.ic_chevron, Ui.SOFT), new LinearLayout.LayoutParams(app.dp(16), app.dp(16)));
             line.addView(crumb(i == 0 ? parts[i].toUpperCase(Locale.ROOT) : parts[i], path.toString(), i == parts.length - 1));
         }
         HorizontalScrollView scroll = new HorizontalScrollView(app);
@@ -271,11 +270,13 @@ final class FilesScreen {
         boolean grid = !folder.isEmpty() && files > 0 && (view == 2 || view == 0 && pictures * 3 >= files * 2);
         List<Entry> tiles = new ArrayList<>();
         int count = Math.min(shown, wanted.size());
+        LinearLayout rows = ui.group();
         for (int i = 0; i < count; i++) {
             Entry e = wanted.get(i);
             if (grid && !e.dir) tiles.add(e);
-            else ui.gap(list, row(e, wanted), 8);
+            else ui.into(rows, row(e, wanted));
         }
+        if (rows.getChildCount() > 0) ui.gap(list, rows, 12);
         for (int i = 0; i < tiles.size(); i += 3) {
             View[] three = new View[3];
             for (int j = 0; j < 3; j++) three[j] = i + j < tiles.size() ? tile(tiles.get(i + j), wanted) : new View(app);
@@ -294,7 +295,7 @@ final class FilesScreen {
         LinearLayout line = new LinearLayout(app);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(app.dp(12), app.dp(10), app.dp(14), app.dp(10));
-        line.setBackground(ui.pressable(selected.contains(e.path) ? 0xFF3D3522 : Ui.SURFACE, 16));
+        line.setBackground(ui.pressable(selected.contains(e.path) ? 0xFF3D3522 : 0, 0));
         line.setSelected(selected.contains(e.path));
         line.addView(face(e, 48), new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
         LinearLayout words = ui.column();
@@ -302,16 +303,17 @@ final class FilesScreen {
         TextView name = ui.text(folder.isEmpty() ? e.name.toUpperCase(Locale.ROOT) : e.name, 15.5f, Ui.INK, true);
         name.setMaxLines(2);
         words.addView(name);
-        words.addView(ui.text((selected.contains(e.path) ? "✓ Selected · " : "")
+        words.addView(ui.text((selected.contains(e.path) ? "Selected · " : "")
                 + (e.dir ? (folder.isEmpty() ? "Drive" : "Folder") : size(e.size)), 13, selected.contains(e.path) ? Ui.ACCENT : Ui.SOFT, false));
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (!folder.isEmpty() && !selecting) {
-            TextView more = ui.text("⋮", 22, Ui.SOFT, true);
-            more.setGravity(Gravity.CENTER);
+            ImageView more = ui.icon(R.drawable.ic_more, Ui.SOFT);
+            more.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            more.setPadding(app.dp(12), app.dp(14), app.dp(12), app.dp(14));
             more.setContentDescription("Actions for " + e.name);
             more.setBackground(ui.pressable(0, 24));
             ui.tap(more, () -> actions(e));
-            line.addView(more, new LinearLayout.LayoutParams(app.dp(44), app.dp(48)));
+            line.addView(more, new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
         }
         if (folder.isEmpty()) {
             line.setTag(e.name);
@@ -330,7 +332,12 @@ final class FilesScreen {
         };
         box.addView(face(e, 0), new FrameLayout.LayoutParams(-1, -1));
         if (Kind.of(e.name) == Kind.VIDEO) {
-            TextView mark = app.ui.text("▶  " + size(e.size), 11.5f, Ui.INK, true);
+            TextView mark = app.ui.text(size(e.size), 11.5f, Ui.INK, true);
+            android.graphics.drawable.Drawable play = app.getDrawable(R.drawable.ic_play);
+            play.setTint(Ui.INK);
+            play.setBounds(0, 0, app.dp(12), app.dp(12));
+            mark.setCompoundDrawables(play, null, null, null);
+            mark.setCompoundDrawablePadding(app.dp(4));
             mark.setBackground(app.ui.shape(0xCC0C1310, 8));
             mark.setPadding(app.dp(8), app.dp(3), app.dp(8), app.dp(3));
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
@@ -338,8 +345,8 @@ final class FilesScreen {
             box.addView(mark, p);
         }
         if (selected.contains(e.path)) {
-            TextView tick = app.ui.text("✓", 18, Ui.ON_ACCENT, true);
-            tick.setGravity(Gravity.CENTER);
+            ImageView tick = app.ui.icon(R.drawable.ic_check, Ui.ON_ACCENT);
+            tick.setPadding(app.dp(5), app.dp(5), app.dp(5), app.dp(5));
             tick.setBackground(app.ui.shape(Ui.ACCENT, 14));
             box.addView(tick, new FrameLayout.LayoutParams(app.dp(28), app.dp(28), Gravity.TOP | Gravity.END));
         }
@@ -647,13 +654,15 @@ final class FilesScreen {
             app.add(ui.button("Empty (" + size(total) + ")", false, () -> ui.sheet("Delete all of this for ever?",
                     ui.text("This cannot be undone.", 14, Ui.WARN, false), "Delete for ever",
                     () -> erase(ask("erase")))));
+            LinearLayout rows = ui.group();
+            ui.gap(app.add(ui.column()), rows, 6);
             for (int i = 0; i < found.length(); i++) {
                 JSONObject o = found.getJSONObject(i);
                 String path = o.getString("path"), id = o.getString("id");
                 String name = path.substring(path.lastIndexOf('/') + 1);
                 LinearLayout line = ui.column();
                 line.setPadding(app.dp(14), app.dp(12), app.dp(14), app.dp(12));
-                line.setBackground(ui.pressable(Ui.SURFACE, 16));
+                line.setBackground(ui.pressable(0, 0));
                 line.addView(ui.text(name, 15.5f, Ui.INK, true));
                 line.addView(ui.text((o.getBoolean("dir") ? "Folder · " : "") + size(o.optLong("size")) + " · from "
                         + path.substring(0, path.lastIndexOf('/')), 13, Ui.SOFT, false));
@@ -661,7 +670,7 @@ final class FilesScreen {
                         () -> change(java.util.Collections.singletonList(ask("restore", "id", id)), "Restoring"),
                         () -> ui.sheet("Delete " + name + " for ever?", ui.text("This cannot be undone.", 14, Ui.WARN, false),
                                 "Delete for ever", () -> erase(ask("erase", "id", id)))}));
-                app.add(line);
+                ui.into(rows, line);
             }
         });
     }

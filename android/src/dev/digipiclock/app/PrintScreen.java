@@ -1,7 +1,6 @@
 package dev.digipiclock.app;
 
 import android.content.res.AssetFileDescriptor;
-import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
@@ -125,20 +124,16 @@ final class PrintScreen {
         String state = p.getString("state");
         int color = state.equals("ready") ? Ui.OK : state.equals("printing") ? Ui.ACCENT : Ui.WARN;
         printer.removeAllViews();
-        printer.addView(ui.text("●  " + (state.equals("ready") ? "Ready" : state.equals("printing") ? "Printing"
+        printer.addView(ui.text((state.equals("ready") ? "Ready" : state.equals("printing") ? "Printing"
                 : state.equals("offline") ? "Printer offline" : state.equals("stopped") ? "Paused" : "Not set up"), 18, color, true));
         ui.gap(printer, ui.text(p.optString("message"), 14, Ui.SOFT, false), 4);
         JSONArray ink = p.getJSONArray("ink");
         for (int i = 0; i < ink.length(); i++) {
             JSONObject m = ink.getJSONObject(i);
-            ProgressBar level = new ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal);
-            level.setMax(100);
-            level.setProgress(m.getInt("level"));
-            level.setProgressTintList(ColorStateList.valueOf(inkColor(m.getString("name"))));
-            level.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.LINE));
+            ProgressBar level = ui.meter(m.getInt("level"), inkColor(m.getString("name")));
             level.setContentDescription(m.getString("name") + " ink " + m.getInt("level") + " percent");
             ui.gap(printer, ui.text(m.getString("name") + "  " + m.getInt("level") + "%", 12.5f, Ui.SOFT, false), i == 0 ? 14 : 4);
-            printer.addView(level, new LinearLayout.LayoutParams(-1, ui.dp(10)));
+            ui.gap(printer, level, 4);
         }
     }
 
@@ -155,6 +150,8 @@ final class PrintScreen {
         queue.removeAllViews();
         if (jobs.length() == 0) return;
         queue.addView(ui.label("Waiting to print"));
+        LinearLayout waitingJobs = ui.group();
+        queue.addView(waitingJobs);
         for (int i = 0; i < jobs.length(); i++) {
             JSONObject j = jobs.getJSONObject(i);
             String id = j.getString("id"), name = j.getString("name");
@@ -167,7 +164,7 @@ final class PrintScreen {
                     }, app::toast)));
             cancel.setMinHeight(ui.dp(44));
             row.addView(cancel, new LinearLayout.LayoutParams(ui.dp(84), -2));
-            ui.gap(queue, row, 6);
+            ui.into(waitingJobs, row);
         }
     }
 
@@ -202,7 +199,7 @@ final class PrintScreen {
         sheetText.setGravity(Gravity.CENTER);
         sheetText.setMaxLines(14);
         ui.gap(box, sheetText, 8);
-        LinearLayout turn = ui.row(ui.button("‹ Page", false, () -> turn(-1)), ui.button("Page ›", false, () -> turn(1)));
+        LinearLayout turn = ui.row(ui.button("Previous page", false, () -> turn(-1)), ui.button("Next page", false, () -> turn(1)));
         turn.setVisibility(View.GONE);
         turn.setTag("turn");
         ui.gap(box, turn, 10);

@@ -73,10 +73,10 @@ final class RemoteScreen {
         GradientDrawable disc = ui.framed(Ui.SURFACE, 0);
         disc.setShape(GradientDrawable.OVAL);
         pad.setBackground(disc);
-        arrow(pad, "▲", "Up", "DPAD_UP", Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        arrow(pad, "▼", "Down", "DPAD_DOWN", Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        arrow(pad, "◀", "Left", "DPAD_LEFT", Gravity.START | Gravity.CENTER_VERTICAL);
-        arrow(pad, "▶", "Right", "DPAD_RIGHT", Gravity.END | Gravity.CENTER_VERTICAL);
+        arrow(pad, R.drawable.ic_up, "Up", "DPAD_UP", Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        arrow(pad, R.drawable.ic_down, "Down", "DPAD_DOWN", Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        arrow(pad, R.drawable.ic_left, "Left", "DPAD_LEFT", Gravity.START | Gravity.CENTER_VERTICAL);
+        arrow(pad, R.drawable.ic_right, "Right", "DPAD_RIGHT", Gravity.END | Gravity.CENTER_VERTICAL);
         TextView ok = ui.button("OK", true, () -> app.command("/api/tv", "key", "DPAD_CENTER"));
         ok.setTextSize(18);
         ok.setBackground(ui.pressable(Ui.ACCENT, 48));
@@ -92,9 +92,10 @@ final class RemoteScreen {
         ui.gap(panel, ui.row(key("YouTube", "/api/tv", "app", "youtube"), key("Netflix", "/api/tv", "app", "netflix"), key("Prime", "/api/tv", "app", "prime")), 4);
     }
 
-    private void arrow(FrameLayout pad, String sign, String name, String code, int where) {
-        TextView t = app.ui.text(sign, 20, Ui.INK, true);
-        t.setGravity(Gravity.CENTER);
+    private void arrow(FrameLayout pad, int image, String name, String code, int where) {
+        android.widget.ImageView t = app.ui.icon(image, Ui.INK);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        t.setPadding(app.dp(20), app.dp(20), app.dp(20), app.dp(20));
         t.setContentDescription(name);
         t.setBackground(app.ui.pressable(0, 36));
         app.ui.tap(t, () -> app.command("/api/tv", "key", code));

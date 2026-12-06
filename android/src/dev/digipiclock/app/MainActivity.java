@@ -179,21 +179,13 @@ public class MainActivity extends Activity {
         LinearLayout root = ui.column();
         root.setBackgroundColor(Ui.GROUND);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(22), dp(18), dp(18), dp(12));
-        LinearLayout words = ui.column();
-        title = ui.serif("", 32);
+        LinearLayout header = ui.column();
+        header.setPadding(dp(22), dp(16), dp(22), dp(8));
+        title = ui.serif("", 30);
         title.setAccessibilityHeading(true);
         subtitle = ui.text("", 13.5f, Ui.SOFT, false);
-        words.addView(title);
-        words.addView(subtitle);
-        header.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.icon);
-        mark.setClipToOutline(true);
-        mark.setBackground(ui.shape(Ui.GROUND, 12));
-        header.addView(mark, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        header.addView(title);
+        header.addView(subtitle);
         root.addView(header);
 
         scroll = new ScrollView(this);
@@ -214,18 +206,21 @@ public class MainActivity extends Activity {
 
         // navigation with a highlight that slides to the chosen tab
         FrameLayout nav = new FrameLayout(this);
-        nav.setBackground(ui.framed(Ui.SURFACE, 22));
-        LinearLayout.LayoutParams around = new LinearLayout.LayoutParams(-1, dp(70));
-        around.setMargins(dp(12), dp(8), dp(12), dp(10));
+        nav.setBackgroundColor(Ui.SURFACE);
+        View edge = new View(this);
+        edge.setBackgroundColor(Ui.HAIR);
+        LinearLayout.LayoutParams around = new LinearLayout.LayoutParams(-1, dp(68));
+        around.topMargin = dp(6);
         pill = new View(this);
-        pill.setBackground(ui.shape(Ui.ACCENT, 11));
-        nav.addView(pill, new FrameLayout.LayoutParams(dp(54), dp(34)));
+        pill.setBackground(ui.shape(Ui.ACCENT, 16));
+        nav.addView(pill, new FrameLayout.LayoutParams(dp(56), dp(30)));
+        nav.addView(edge, new FrameLayout.LayoutParams(-1, Math.max(1, dp(1))));
         bar = new LinearLayout(this);
         for (int i = 0; i < TITLES.length; i++) {
             final int index = i;
             LinearLayout item = ui.column();
             item.setGravity(Gravity.CENTER_HORIZONTAL);
-            item.setPadding(0, dp(12), 0, 0);
+            item.setPadding(0, dp(10), 0, 0);
             FrameLayout holder = new FrameLayout(this);
             icons[i] = new ImageView(this);
             icons[i].setImageResource(ICONS[i]);
@@ -298,7 +293,7 @@ public class MainActivity extends Activity {
 
     private void placePill(boolean animate) {
         if (bar.getWidth() == 0) return;
-        float x = bar.getWidth() / (float) TITLES.length * (tab + .5f) - dp(27);
+        float x = bar.getWidth() / (float) TITLES.length * (tab + .5f) - dp(28);
         pill.setTranslationY(dp(8));
         if (animate) pill.animate().translationX(x).setDuration(360).setInterpolator(Ui.EASE).start();
         else pill.setTranslationX(x);
@@ -318,7 +313,7 @@ public class MainActivity extends Activity {
         scroll.scrollTo(0, 0);
         boolean paired = api != null;
         title.setText(paired ? TITLES[tab] : "DigiPi");
-        subtitle.setText(paired ? "Over Tailscale" : "Your Pi, from anywhere");
+        subtitle(paired ? "" : "Your Pi, from anywhere");
         for (int i = 0; i < TITLES.length; i++) {
             icons[i].setColorFilter(i == tab ? Ui.ON_ACCENT : Ui.SOFT);
             labels[i].setTextColor(i == tab ? Ui.INK : Ui.SOFT);
@@ -343,6 +338,7 @@ public class MainActivity extends Activity {
 
     void subtitle(String value) {
         subtitle.setText(value);
+        subtitle.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     <T extends View> T add(T v) {

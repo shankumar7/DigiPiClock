@@ -20,6 +20,7 @@ import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -51,6 +52,9 @@ final class Ui {
         return d;
     }
 
+    // Shape scale: controls are round, panels 20, pictures 12.
+    static final int PANEL = 20;
+
     /** A surface with a fine brass edge. */
     GradientDrawable framed(int color, float radius) {
         GradientDrawable d = shape(color, radius);
@@ -75,7 +79,8 @@ final class Ui {
         v.setFocusable(true);
         v.setOnTouchListener((view, e) -> {
             if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                view.animate().scaleX(.96f).scaleY(.96f).setStartDelay(0).setDuration(90).setInterpolator(EASE).start();
+                float down = view.getWidth() > dp(240) ? .985f : .96f; // a wide row moves less
+                view.animate().scaleX(down).scaleY(down).setStartDelay(0).setDuration(90).setInterpolator(EASE).start();
             } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
                 view.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(240).setInterpolator(EASE).start();
             }
@@ -101,7 +106,7 @@ final class Ui {
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(52));
         b.setPadding(dp(10), dp(8), dp(10), dp(8));
-        b.setBackground(pressable(primary ? ACCENT : RAISE, 14));
+        b.setBackground(pressable(primary ? ACCENT : RAISE, 26));
         tap(b, action);
         return b;
     }
@@ -115,14 +120,14 @@ final class Ui {
     LinearLayout card() {
         LinearLayout box = column();
         box.setPadding(dp(18), dp(18), dp(18), dp(18));
-        box.setBackground(framed(SURFACE, 18));
+        box.setBackground(framed(SURFACE, PANEL));
         return box;
     }
 
-    /** A small heading above a group. */
+    /** The name of a group of things. */
     TextView label(String value) {
-        TextView t = text(value, 13, SOFT, true);
-        t.setPadding(dp(6), dp(12), dp(6), dp(4));
+        TextView t = serif(value, 19);
+        t.setPadding(dp(6), dp(18), dp(6), dp(6));
         t.setAccessibilityHeading(true);
         return t;
     }
@@ -157,66 +162,120 @@ final class Ui {
         return image;
     }
 
-    LinearLayout listRow(int icon, String title, String detail, Runnable action) {
+    /** One panel holding several rows, with a fine line between them. */
+    LinearLayout group() {
+        LinearLayout box = column();
+        box.setBackground(framed(SURFACE, PANEL));
+        box.setClipToOutline(true);
+        return box;
+    }
+
+    <T extends View> T into(LinearLayout group, T row) {
+        if (group.getChildCount() > 0) {
+            View line = new View(context);
+            line.setBackgroundColor(LINE);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(FILL, Math.max(1, dp(.7f)));
+            p.setMargins(dp(16), 0, dp(16), 0);
+            group.addView(line, p);
+        }
+        group.addView(row);
+        return row;
+    }
+
+    /** A thin bar showing how full something is; it fills as it appears. */
+    ProgressBar meter(int percent, int color) {
+        ProgressBar bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        LayerDrawable track = new LayerDrawable(new android.graphics.drawable.Drawable[]{
+                shape(LINE, 3), new ClipDrawable(shape(color, 3), Gravity.START, ClipDrawable.HORIZONTAL)});
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(track);
+        bar.setMax(1000);
+        bar.setMinHeight(dp(6));
+        bar.setMaxHeight(dp(6));
+        android.animation.ObjectAnimator fill = android.animation.ObjectAnimator.ofInt(bar, "progress", 0, percent * 10);
+        fill.setDuration(600);
+        fill.setInterpolator(EASE);
+        fill.start();
+        return bar;
+    }
+
+    ImageView icon(int image, int tint) {
+        ImageView view = new ImageView(context);
+        view.setImageResource(image);
+        view.setColorFilter(tint);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
+    LinearLayout listRow(int image, String title, String detail, Runnable action) {
         LinearLayout line = new LinearLayout(context);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setPadding(dp(14), dp(12), dp(14), dp(12));
-        line.setBackground(pressable(SURFACE, 16));
-        boolean folder = icon == R.drawable.ic_folder;
-        line.addView(bubble(icon, folder ? ACCENT : SOFT, folder ? DEEP : RAISE));
+        line.setMinimumHeight(dp(64));
+        line.setPadding(dp(18), dp(12), dp(14), dp(12));
+        line.setBackground(pressable(0, 0));
+        line.addView(icon(image, ACCENT), new LinearLayout.LayoutParams(dp(24), dp(24)));
         LinearLayout words = column();
-        words.setPadding(dp(14), 0, 0, 0);
+        words.setPadding(dp(16), 0, dp(8), 0);
         TextView name = text(title, 15.5f, INK, true);
         name.setMaxLines(2);
         words.addView(name);
         if (!detail.isEmpty()) words.addView(text(detail, 13, SOFT, false));
         line.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
-        if (action != null) tap(line, action);
+        if (action != null) {
+            line.addView(icon(R.drawable.ic_chevron, SOFT), new LinearLayout.LayoutParams(dp(18), dp(18)));
+            tap(line, action);
+        }
         return line;
     }
 
-    /** A square-ish shortcut: icon, name, one line of state. */
-    static final class Tile {
+    /** Something the Pi controls: what it is on the left, how it is on the right. */
+    static final class Control {
         final LinearLayout view;
-        private final Ui ui;
         private final ImageView icon;
         private final TextView detail;
 
-        private Tile(Ui ui, int image, String name) {
-            this.ui = ui;
-            view = ui.column();
-            view.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
-            view.setBackground(ui.pressable(SURFACE, 18));
-            icon = ui.bubble(image, SOFT, RAISE);
-            view.addView(icon);
-            ui.gap(view, ui.text(name, 16, INK, true), 10);
-            detail = ui.text("…", 13, SOFT, false);
+        private Control(Ui ui, int image, String name) {
+            view = new LinearLayout(ui.context);
+            view.setGravity(Gravity.CENTER_VERTICAL);
+            view.setMinimumHeight(ui.dp(60));
+            view.setPadding(ui.dp(18), ui.dp(10), ui.dp(14), ui.dp(10));
+            view.setBackground(ui.pressable(0, 0));
+            icon = ui.icon(image, SOFT);
+            view.addView(icon, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+            TextView title = ui.text(name, 16, INK, true);
+            title.setPadding(ui.dp(16), 0, ui.dp(12), 0);
+            view.addView(title);
+            detail = ui.text("", 14.5f, SOFT, false);
+            detail.setGravity(Gravity.END);
             detail.setSingleLine(true);
             detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            view.addView(detail);
+            view.addView(detail, new LinearLayout.LayoutParams(0, WRAP, 1));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18));
+            p.leftMargin = ui.dp(8);
+            view.addView(ui.icon(R.drawable.ic_chevron, SOFT), p);
         }
 
         void state(String value, boolean on) {
             detail.setText(value);
-            icon.setColorFilter(on ? ON_ACCENT : SOFT);
-            icon.setBackground(ui.shape(on ? ACCENT : RAISE, 14));
-            view.setContentDescription(null);
+            detail.setTextColor(on ? ACCENT : SOFT);
+            icon.setColorFilter(on ? ACCENT : SOFT);
         }
     }
 
-    Tile tile(int image, String name, Runnable action) {
-        Tile t = new Tile(this, image, name);
-        tap(t.view, action);
-        return t;
+    Control control(int image, String name, Runnable action) {
+        Control c = new Control(this, image, name);
+        tap(c.view, action);
+        return c;
     }
 
     /** One choice out of a few, with a highlight that slides to it. */
     View segments(String[] labels, int selected, IntConsumer chosen) {
         FrameLayout box = new FrameLayout(context);
-        box.setBackground(shape(RAISE, 14));
+        box.setBackground(shape(RAISE, 24));
         box.setPadding(dp(4), dp(4), dp(4), dp(4));
         View pill = new View(context);
-        pill.setBackground(shape(ACCENT, 11));
+        pill.setBackground(shape(ACCENT, 20));
         box.addView(pill, new FrameLayout.LayoutParams(0, dp(40)));
         LinearLayout line = new LinearLayout(context);
         TextView[] items = new TextView[labels.length];

@@ -19,15 +19,15 @@ final class HomeScreen {
 
     void show() {
         Ui ui = app.ui;
-        app.subtitle("Over Tailscale");
+        app.subtitle("");
 
+        // the time stands on the page itself: no box around the one thing every screen starts from
         LinearLayout hero = ui.column();
-        hero.setPadding(ui.dp(22), ui.dp(18), ui.dp(22), ui.dp(20));
-        hero.setBackground(ui.framed(Ui.SURFACE, 20));
+        hero.setPadding(ui.dp(6), 0, ui.dp(6), ui.dp(6));
         TextClock time = new TextClock(app);
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("HH:mm");
-        time.setTextSize(52);
+        time.setTextSize(80);
         time.setTextColor(Ui.INK);
         time.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         time.setIncludeFontPadding(false);
@@ -35,36 +35,34 @@ final class HomeScreen {
         TextClock date = new TextClock(app);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
-        date.setTextSize(15);
-        date.setTextColor(Ui.ACCENT);
-        ui.gap(hero, date, 6);
-        TextView link = ui.text("●  Reaching the Pi…", 13.5f, Ui.SOFT, true);
-        ui.gap(hero, link, 18);
+        date.setTextSize(17);
+        date.setTextColor(Ui.INK);
+        ui.gap(hero, date, 4);
+        TextView link = ui.text("Reaching the Pi…", 14, Ui.SOFT, false);
+        ui.gap(hero, link, 4);
         app.add(hero);
 
-        LinearLayout drives = new LinearLayout(app);
-        app.add(drives);
+        LinearLayout storage = app.add(ui.column());
 
-        Ui.Tile fan = ui.tile(R.drawable.ic_fan, "Fan", () -> app.show(MainActivity.REMOTE));
-        Ui.Tile tv = ui.tile(R.drawable.ic_tv, "TV", () -> app.show(MainActivity.REMOTE));
-        Ui.Tile monitor = ui.tile(R.drawable.ic_monitor, "Monitor", () -> app.show(MainActivity.REMOTE));
-        Ui.Tile printer = ui.tile(R.drawable.ic_print, "Printer", () -> app.show(MainActivity.PRINT));
-        app.add(ui.row(fan.view, tv.view));
-        app.add(ui.row(monitor.view, printer.view));
+        app.add(ui.label("Controls"));
+        LinearLayout controls = app.add(ui.group());
+        Ui.Control fan = ui.control(R.drawable.ic_fan, "Fan", () -> app.show(MainActivity.REMOTE));
+        Ui.Control tv = ui.control(R.drawable.ic_tv, "TV", () -> app.show(MainActivity.REMOTE));
+        Ui.Control monitor = ui.control(R.drawable.ic_monitor, "Monitor", () -> app.show(MainActivity.REMOTE));
+        Ui.Control printer = ui.control(R.drawable.ic_print, "Printer", () -> app.show(MainActivity.PRINT));
+        for (Ui.Control c : new Ui.Control[]{fan, tv, monitor, printer}) ui.into(controls, c.view);
 
-        LinearLayout health = ui.card();
-        app.add(health);
+        LinearLayout health = app.add(ui.column());
 
         app.work(() -> app.api.get("/api/status"), s -> {
-            link.setText("●  Pi online" + (s.isNull("temp") ? "" : " · " + Math.round(s.getDouble("temp")) + " °C"));
+            link.setText("Pi online" + (s.isNull("temp") ? "" : ", " + Math.round(s.getDouble("temp")) + " °C"));
             link.setTextColor(Ui.OK);
-            fillDrives(drives, s.getJSONArray("drives"));
+            fillDrives(storage, s.getJSONArray("drives"));
             fillHealth(health, s);
         }, why -> {
-            link.setText("●  " + why);
+            link.setText(why);
             link.setTextColor(Ui.WARN);
             ui.gap(hero, ui.button("Try again", true, () -> app.show(MainActivity.HOME)), 14);
-            health.addView(ui.text("No details while the Pi is unreachable.", 14, Ui.SOFT, false));
         });
         app.work(() -> app.api.get("/api/fan"), f -> {
             boolean on = f.optBoolean("power");
@@ -82,59 +80,62 @@ final class HomeScreen {
             int jobs = p.getJSONArray("jobs").length();
             printer.state(state.equals("ready") ? "Ready" : state.equals("printing") ? jobs + (jobs == 1 ? " job" : " jobs")
                     : state.equals("offline") ? "Offline" : state.equals("stopped") ? "Paused" : "Not set up", state.equals("ready") || state.equals("printing"));
-        }, why -> printer.state("Tap to print", false));
+        }, why -> printer.state("", false));
     }
 
     private void fillDrives(LinearLayout into, JSONArray drives) throws org.json.JSONException {
         Ui ui = app.ui;
-        LinearLayout[] boxes = new LinearLayout[drives.length()];
-        for (int i = 0; i < boxes.length; i++) {
+        into.addView(ui.label("Storage"));
+        LinearLayout group = ui.group();
+        for (int i = 0; i < drives.length(); i++) {
             JSONObject d = drives.getJSONObject(i);
             String name = d.getString("name");
-            LinearLayout box = ui.card();
-            box.setGravity(Gravity.CENTER_HORIZONTAL);
-            Ring ring = new Ring(app);
-            box.addView(ring, new LinearLayout.LayoutParams(-1, -2));
-            TextView title = ui.text(name, 15.5f, Ui.INK, true), detail;
             boolean mounted = d.optBoolean("mounted");
+            int percent = (int) Math.round(d.optDouble("percent", 0));
+            LinearLayout box = ui.column();
+            box.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
+            box.setBackground(ui.pressable(0, 0));
+            TextView free = ui.text(mounted ? FilesScreen.size(d.getLong("free")) + " free" : "Not mounted", 14,
+                    mounted ? Ui.SOFT : Ui.BAD, !mounted);
+            free.setGravity(Gravity.END);
+            box.addView(ui.row(ui.text(name, 16, Ui.INK, true), free));
             if (mounted) {
-                ring.set((float) d.getDouble("percent"), name + " " + Math.round(d.getDouble("percent")) + " percent full");
-                detail = ui.text(FilesScreen.size(d.getLong("free")) + " free", 13, Ui.SOFT, false);
+                ui.gap(box, ui.meter(percent, percent >= 90 ? Ui.WARN : Ui.ACCENT), 10);
+                box.setContentDescription(name + ", " + percent + " percent full, " + free.getText());
                 ui.tap(box, () -> {
                     app.files.folder = name.toLowerCase(java.util.Locale.ROOT);
                     app.show(MainActivity.FILES);
                 });
-            } else {
-                detail = ui.text("Not mounted", 13, Ui.BAD, true);
             }
-            title.setGravity(Gravity.CENTER);
-            detail.setGravity(Gravity.CENTER);
-            ui.gap(box, title, 6);
-            box.addView(detail, new LinearLayout.LayoutParams(-1, -2));
-            boxes[i] = box;
+            ui.into(group, box);
         }
-        into.addView(ui.row(boxes), new LinearLayout.LayoutParams(-1, -2));
+        into.addView(group);
         Ui.arrive(into, 0);
     }
 
     private void fillHealth(LinearLayout into, JSONObject s) throws org.json.JSONException {
         Ui ui = app.ui;
-        into.addView(ui.text("Health", 16, Ui.INK, true));
+        into.addView(ui.label("Health"));
+        LinearLayout group = ui.group();
         JSONArray services = s.getJSONArray("services");
         for (int i = 0; i < services.length(); i++) {
             JSONObject v = services.getJSONObject(i);
             boolean ok = "ok".equals(v.getString("level"));
-            line(into, v.getString("name"), ok ? "Running" : v.getString("state"), ok ? Ui.OK : Ui.WARN);
+            line(group, v.getString("name"), ok ? "Running" : v.getString("state"), ok ? Ui.OK : Ui.WARN);
         }
         boolean power = s.optInt("throttled") == 0;
-        line(into, "Power", power ? "OK" : "Check the supply", power ? Ui.OK : Ui.WARN);
+        line(group, "Power", power ? "OK" : "Check the supply", power ? Ui.OK : Ui.WARN);
         long up = s.getLong("uptime");
-        line(into, "Up for", up / 86400 + " d " + up / 3600 % 24 + " h", Ui.INK);
+        line(group, "Up for", up / 86400 + " d " + up / 3600 % 24 + " h", Ui.INK);
+        into.addView(group);
+        Ui.arrive(into, 1);
     }
 
-    private void line(LinearLayout into, String name, String value, int color) {
+    private void line(LinearLayout group, String name, String value, int color) {
         TextView right = app.ui.text(value, 14.5f, color, true);
         right.setGravity(Gravity.END);
-        app.ui.gap(into, app.ui.row(app.ui.text(name, 14.5f, Ui.SOFT, false), right), 12);
+        LinearLayout row = app.ui.row(app.ui.text(name, 14.5f, Ui.SOFT, false), right);
+        row.setPadding(app.dp(18), app.dp(14), app.dp(18), app.dp(14));
+        app.ui.into(group, row);
     }
 }

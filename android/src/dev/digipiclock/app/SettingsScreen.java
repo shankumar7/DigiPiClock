@@ -54,7 +54,7 @@ final class SettingsScreen {
         preferences();
 
         LinearLayout phone = ui.card();
-        phone.addView(ui.text("This phone", 16, Ui.INK, true));
+        phone.addView(ui.serif("This phone", 19));
         ui.gap(phone, ui.text("Paired with " + app.prefs.getString("address", ""), 14, Ui.SOFT, false), 6);
         ui.gap(phone, ui.button("Forget this Pi", false, () -> ui.sheet("Sign this phone out?", null, "Sign out", () -> {
             app.prefs.edit().remove("token").apply();
@@ -69,7 +69,7 @@ final class SettingsScreen {
     private void pi() {
         Ui ui = app.ui;
         LinearLayout pi = ui.card();
-        pi.addView(ui.text("Raspberry Pi", 16, Ui.INK, true));
+        pi.addView(ui.serif("Raspberry Pi", 19));
         software(pi);
         ui.gap(pi, ui.text("File shares stop for about a minute while it restarts.", 14, Ui.SOFT, false), 18);
         ui.gap(pi, ui.button("Restart the Pi", false, () -> ui.sheet("Restart the Pi?", null, "Restart",
@@ -80,7 +80,7 @@ final class SettingsScreen {
     private void preferences() {
         Ui ui = app.ui;
         LinearLayout card = ui.card();
-        card.addView(ui.text("Preferences", 16, Ui.INK, true));
+        card.addView(ui.serif("Preferences", 19));
         choice(card, "Open the app on", "start", new String[]{"Home", "Files", "Remote", "Print"});
         choice(card, "Show folders as", "view", new String[]{"Automatic", "List", "Grid"});
         choice(card, "Sort files by", "sort", new String[]{"Name", "Newest", "Largest"});
@@ -111,15 +111,21 @@ final class SettingsScreen {
     }
 
     private void toggle(LinearLayout card, String name, boolean on, java.util.function.Consumer<Boolean> set) {
-        app.ui.gap(card, app.ui.text(name, 14, Ui.SOFT, false), 14);
-        app.ui.gap(card, app.ui.segments(new String[]{"On", "Off"}, on ? 0 : 1, i -> set.accept(i == 0)), 6);
+        android.widget.Switch s = new android.widget.Switch(app);
+        s.setText(name);
+        s.setTextSize(15);
+        s.setTextColor(Ui.INK);
+        s.setMinHeight(app.dp(52));
+        s.setChecked(on);
+        s.setOnCheckedChangeListener((v, now) -> set.accept(now));
+        app.ui.gap(card, s, 8);
     }
 
     /** The Pi's own display: brightness, its night times, and switching off when the phone leaves. */
     private void clockScreen() {
         Ui ui = app.ui;
         LinearLayout card = ui.card();
-        card.addView(ui.text("Clock screen", 16, Ui.INK, true));
+        card.addView(ui.serif("Clock screen", 19));
         TextView state = ui.text("Reading its settings…", 14, Ui.SOFT, false);
         ui.gap(card, state, 6);
         app.add(card);

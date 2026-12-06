@@ -89,8 +89,12 @@ final class Viewer {
         LinearLayout bar = new LinearLayout(app);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
-        TextView close = ui.button("✕", false, app::closeViewer);
+        ImageView close = ui.icon(R.drawable.ic_close, Ui.INK);
+        close.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         close.setContentDescription("Close");
+        close.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14));
+        close.setBackground(ui.pressable(Ui.RAISE, 26));
+        ui.tap(close, app::closeViewer);
         bar.addView(close, new LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)));
         LinearLayout words = ui.column();
         words.setPadding(ui.dp(12), 0, ui.dp(12), 0);
@@ -111,7 +115,7 @@ final class Viewer {
 
         stage = new FrameLayout(app);
         column.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-        steps = ui.row(ui.button("‹ Previous", false, () -> step(-1)), ui.button("Next ›", false, () -> step(1)));
+        steps = ui.row(ui.button("Previous", false, () -> step(-1)), ui.button("Next", false, () -> step(1)));
         steps.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));
         steps.setVisibility(items.size() > 1 ? View.VISIBLE : View.GONE);
         column.addView(steps);
@@ -480,9 +484,8 @@ final class Viewer {
         });
         stage.addView(video, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         if (soundOnly) { // above the player's empty picture
-            TextView note = ui.serif("♪", 64);
-            note.setTextColor(Ui.ACCENT);
-            note.setGravity(Gravity.CENTER);
+            ImageView note = ui.icon(R.drawable.ic_play, Ui.ACCENT);
+            note.setScaleType(ImageView.ScaleType.CENTER);
             note.setBackgroundColor(Ui.GROUND);
             stage.addView(note, new FrameLayout.LayoutParams(-1, -1));
         }
