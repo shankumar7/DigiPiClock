@@ -10,6 +10,7 @@ import gzip, hashlib, hmac, io, json, mimetypes, os, re, secrets, shutil, subpro
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import cast
 import desk_monitor
 import display
 import home
@@ -507,6 +508,15 @@ def suggest(data):
         _naming.release()
 
 
+def casting(data):
+    if data['action'] == 'play':
+        path = data['path']
+        cast.play(outside_trash(resolve(path)))
+    else:
+        cast.control(data['action'], data.get('value'))
+    return {'error': None}
+
+
 def manage(data):
     action = data['action']
     if action == 'rename':
@@ -691,6 +701,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(display.apply())
         if path == '/api/trash':
             return self.reply({'entries': trashed()})
+        if path == '/api/cast':
+            return self.reply(cast.status())
         if path == '/api/duplicates':
             return self.reply(dict(scan))
         if path == '/api/job':
@@ -726,6 +738,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'error': printing.cancel(data['job'])})
         if path == '/api/screen':
             return self.reply(display.change(data))  # display.clean refuses anything but its own settings
+        if path == '/api/cast':
+            return self.reply(casting(data))
         if path == '/api/suggest':
             return self.reply(suggest(data))
         if path == '/api/manage':
@@ -748,6 +762,13 @@ class Handler(BaseHTTPRequestHandler):
         raise FileNotFoundError
 
     def put(self, path, query):
+        if path == '/api/mirror':  # the answer goes first; the screen's video then follows until either side closes
+            def accept():
+                self.send_response(200)
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.wfile.flush()
+            return cast.mirror(self.rfile.read1, accept)
         if path != '/api/file':
             raise FileNotFoundError
         if 'total' in query:
@@ -877,6 +898,10 @@ def selftest():
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 200
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 409
             assert call('/api/restart', good, 'POST', b'{}')[0] == 400
+            assert call('/api/cast')[0] == 401 and call('/api/mirror', method='PUT', body=b'x')[0] == 401
+            assert json.loads(call('/api/cast', good)[1])['playing'] is False
+            for bad in ({'action': 'play', 'path': 'usb1/../cfg/t.json'}, {'action': 'play', 'path': 'usb1/f.txt'}):
+                assert call('/api/cast', good, 'POST', json.dumps(bad).encode())[0] == 400
             assert call('/api/suggest', method='POST', body=b'{"path": "usb1/f.txt"}')[0] == 401
             for bad in ('usb1', 'usb1/../cfg/t.json', 'usb1/escape'):
                 assert call('/api/suggest', good, 'POST', json.dumps({'path': bad}).encode())[0] == 400

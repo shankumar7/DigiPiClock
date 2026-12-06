@@ -66,6 +66,7 @@ Captured in an Android emulator with sample data. [Download the app](https://git
 | **System** | Temperature, power, CPU, memory, network, services, shut down and restart | Nothing extra |
 | **NAS** (optional) | Password-protected file shares from USB drives, with a Storage view | One or more USB drives |
 | **Android app** (optional) | File manager, sharing, suggested file names, remote control and printing from your phone, anywhere | An Android 11+ phone and Tailscale |
+| **Cast** (optional) | Play a video from the NAS or your phone on the Pi's screen, or mirror your phone's screen | VLC and ffmpeg on the Pi, and Tailscale on the phone |
 | **Remote access** (optional) | Reach your files away from home | A Tailscale account |
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
@@ -251,6 +252,14 @@ A small native app for your phone, from anywhere:
 - **Find duplicates:** lists files with identical contents in the folder or drive you start from, largest waste
   first. You choose which copies go to the Recycle bin, and one of each always stays. It only compares within
   what you chose, so a backup on your other drive is not counted. Similar but not identical photos are not found.
+- **Cast to the Pi's screen:** **Play on Pi** in a video or sound file's menu plays it full screen on the Pi.
+  **Send a video from this phone** (Remote > Cast, or share a video to **Play on DigiPi**) copies it into a hidden
+  `.digipi-cast` folder on the emptier drive and plays it, so it keeps going with the phone locked or the app
+  closed; the next phone video replaces it. Pause, skip 10 s, volume and stop are in the Cast tab. **Mirror my
+  screen** shows whatever is on the phone, whichever app you switch to, until you stop it (Android asks every
+  time and shows its own indicator). Needs `sudo apt install vlc ffmpeg` on the Pi. A tap on the Pi's screen
+  ends either one. Mirroring has no sound, shows nothing while the phone's screen is off and is black in apps
+  that block screen capture. YouTube's own cast button does not work: this is not a Chromecast.
 - **Share from the Pi:** send files to WhatsApp, mail or any app. They are fetched to the app's private cache
   first, only the app you choose can read them, and copies older than a day are removed when DigiPi next starts.
 - **Suggested names (optional):** after an upload, or from a file's menu, the Pi suggests a better name; you
@@ -463,6 +472,7 @@ if the phone is on a guest or isolated network.
 | `kiosk.sh` | Opens Chromium full screen |
 | `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
 | `namer.py` | Suggests file names for the app |
+| `cast.py` | Plays videos and the phone's mirrored screen on the Pi |
 | `nastools.py` | Zip files and the search for duplicates |
 | `updater.py` | Updates the Pi from this repository when the app asks |
 | `setup/` | Install scripts and `nas.conf.example` |

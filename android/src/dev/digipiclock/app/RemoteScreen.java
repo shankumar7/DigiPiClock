@@ -9,7 +9,7 @@ import android.widget.TextView;
 
 import org.json.JSONArray;
 
-/** One device at a time: the fan, the TV or the monitor. */
+/** One thing at a time: the fan, the TV, the monitor, or what is shown on the Pi itself. */
 final class RemoteScreen {
     private final MainActivity app;
     private int device = 0;
@@ -21,8 +21,8 @@ final class RemoteScreen {
     }
 
     void show() {
-        app.subtitle("Fan, TV and monitor");
-        app.add(app.ui.segments(new String[]{"Fan", "TV", "Monitor"}, device, i -> {
+        app.subtitle("Fan, TV, monitor and the Pi's screen");
+        app.add(app.ui.segments(new String[]{"Fan", "TV", "Monitor", "Cast"}, device, i -> {
             device = i;
             fill();
         }));
@@ -35,8 +35,88 @@ final class RemoteScreen {
         shown++;
         if (device == 0) fan();
         else if (device == 1) tv();
-        else monitor();
+        else if (device == 2) monitor();
+        else cast();
         for (int i = 0; i < panel.getChildCount(); i++) Ui.arrive(panel.getChildAt(i), i);
+    }
+
+    /** The next visit to Remote shows what the Pi is playing. */
+    void openCast() {
+        device = 3;
+        app.show(MainActivity.REMOTE);
+    }
+
+    private void cast() {
+        Ui ui = app.ui;
+        LinearLayout box = ui.card();
+        TextView title = ui.serif("Looking…", 22);
+        title.setMaxLines(2);
+        TextView where = ui.text("", 13.5f, Ui.SOFT, false);
+        box.addView(title);
+        ui.gap(box, where, 4);
+        final boolean[] paused = {false};
+        final int[] at = {0}, length = {0};
+        TextView play = ui.button("Pause", true, () -> send(paused[0] ? "resume" : "pause", null));
+        LinearLayout keys = ui.row(ui.button("Back 10 s", false, () -> send("seek", Math.max(0, at[0] - 10))), play,
+                ui.button("On 10 s", false, () -> send("seek", length[0] > 0 ? Math.min(length[0], at[0] + 10) : at[0] + 10)));
+        ui.gap(box, keys, 14);
+        LinearLayout volume = ui.column();
+        ui.gap(box, volume, 10);
+        View stop = ui.button("Stop", false, () -> send("stop", null));
+        ui.gap(box, stop, 10);
+        ui.gap(panel, box, 6);
+        keys.setVisibility(View.GONE);
+        stop.setVisibility(View.GONE);
+
+        ui.gap(panel, ui.button("Send a video from this phone", false, () -> app.pick(MainActivity.PICK_CAST)), 16);
+        TextView mirror = ui.button(Mirror.running ? "Stop mirroring" : "Mirror my screen", Mirror.running, () -> {
+            if (Mirror.running) Mirror.stop(app);
+            else app.askToMirror();
+        });
+        ui.gap(panel, mirror, 10);
+        ui.gap(panel, ui.text("A video keeps playing with this phone locked. Mirroring shows whatever is on this screen, "
+                + "without sound, and shows nothing while the screen is off. A tap on the Pi ends either one.", 13, Ui.SOFT, false), 12);
+
+        final int mine = shown;
+        Runnable poll = () -> {
+            if (mine != shown) return;
+            app.work(() -> app.api.get("/api/cast"), state -> {
+                if (mine != shown) return;
+                boolean on = state.optBoolean("playing");
+                boolean file = on && "file".equals(state.optString("kind"));
+                paused[0] = state.optBoolean("paused");
+                at[0] = state.optInt("position");
+                length[0] = state.optInt("duration");
+                title.setText(on ? state.optString("name") : "Nothing is on the Pi's screen");
+                where.setText(file ? clock(at[0]) + " of " + clock(length[0]) + (paused[0] ? " · paused" : "") : "");
+                play.setText(paused[0] ? "Play" : "Pause");
+                keys.setVisibility(file ? View.VISIBLE : View.GONE);
+                stop.setVisibility(on ? View.VISIBLE : View.GONE);
+                if (file && volume.getChildCount() == 0) {
+                    volume.addView(ui.fill("Volume", state.optInt("volume", 100), v -> send("volume", v)));
+                } else if (!file) {
+                    volume.removeAllViews();
+                }
+            }, why -> {
+                if (mine == shown) title.setText(why.startsWith("Not found") ? "Update the Pi in Settings" : why);
+            });
+        };
+        Mirror.changed = () -> {
+            if (mine != shown || app.tab != MainActivity.REMOTE) return;
+            mirror.setText(Mirror.running ? "Stop mirroring" : "Mirror my screen");
+            poll.run();
+        };
+        poll.run();
+        app.every(2000, poll);
+    }
+
+    private static String clock(int seconds) {
+        return seconds >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                : String.format(java.util.Locale.US, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    private void send(String action, Integer value) {
+        app.work(() -> app.api.post("/api/cast", new org.json.JSONObject().put("action", action).put("value", value)), r -> { }, app::toast);
     }
 
     private TextView key(String label, String path, String name, Object value) {

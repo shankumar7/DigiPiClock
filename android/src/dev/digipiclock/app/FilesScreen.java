@@ -726,6 +726,10 @@ final class FilesScreen {
     private void actions(Entry e) {
         List<String> labels = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
+        if (!e.dir && playable(e.name)) {
+            labels.add("Play on Pi");
+            does.add(() -> playOnPi(e.path));
+        }
         if (!e.dir) {
             labels.add("Share");
             does.add(() -> share(java.util.Collections.singletonList(e)));
@@ -822,6 +826,10 @@ final class FilesScreen {
         if (of.size() == 1) {
             labels.add("Rename");
             does.add(() -> rename(of.get(0)));
+        }
+        if (of.size() == 1 && files.size() == 1 && playable(files.get(0).name)) {
+            labels.add("Play on Pi");
+            does.add(() -> playOnPi(files.get(0).path));
         }
         if (!files.isEmpty()) {
             labels.add("Share");
@@ -1449,6 +1457,86 @@ final class FilesScreen {
                 shown.finish("Stopped after " + saved + " of " + files.size(), null);
             }
         });
+    }
+
+    // ---------------- on the Pi's own screen ----------------
+
+    private static boolean playable(String name) {
+        Kind kind = Kind.of(name);
+        return kind == Kind.VIDEO || kind == Kind.AUDIO || Kind.extension(name).equals("avi");
+    }
+
+    private void playOnPi(String path) {
+        final Api to = app.api;
+        app.work(() -> to.post("/api/cast", new JSONObject().put("action", "play").put("path", path)), r -> app.remote.openCast(),
+                why -> app.toast(why.startsWith("Not found") ? "Update the Pi in Settings, then try again." : why));
+    }
+
+    /**
+     * A video on the phone is first copied to the Pi, into a folder of its own on the emptier drive, so that
+     * it can play with the phone locked or gone. The Pi removes it when another one is played.
+     */
+    void castFromPhone(Uri uri) {
+        final Api to = app.api;
+        final long bytes = lengthOf(uri);
+        String offered = app.nameOf(uri).replace('/', ' ').trim();
+        while (offered.startsWith(".")) offered = offered.substring(1);
+        if (!playable(offered)) {
+            String type = app.getContentResolver().getType(uri);
+            offered = offered + (type != null && type.startsWith("audio/") ? ".mp3" : ".mp4");
+        }
+        final String wanted = offered;
+        if (bytes < 0) {
+            app.toast("This app does not say how large the file is. Save it to the phone first.");
+            return;
+        }
+        final MainActivity.Transfer shown = app.new Transfer("Sending " + wanted + " to the Pi's screen").cancellable();
+        app.background(() -> {
+            try {
+                JSONArray drives = to.get("/api/status").optJSONArray("drives");
+                String drive = null;
+                long most = -1;
+                for (int i = 0; drives != null && i < drives.length(); i++) {
+                    JSONObject d = drives.getJSONObject(i);
+                    if (d.optLong("free") > most) {
+                        most = d.optLong("free");
+                        drive = d.getString("name").toLowerCase(Locale.ROOT);
+                    }
+                }
+                if (drive == null) throw new java.io.IOException("No drive is mounted on the Pi");
+                String folder = drive + "/.digipi-cast";
+                try {
+                    to.post("/api/mkdir", new JSONObject().put("path", folder));
+                } catch (Api.Refused there) {
+                    if (there.code != 409) throw there;
+                }
+                String name = wanted;
+                boolean present = false;
+                JSONArray held = to.get("/api/files?path=" + Api.encode(folder)).getJSONArray("entries");
+                for (int i = 0; i < held.length(); i++) {
+                    JSONObject o = held.getJSONObject(i);
+                    if (!o.getString("name").equals(name)) continue;
+                    if (o.optLong("size") == bytes) present = true;
+                    else name = bytes + " " + name;
+                }
+                String path = folder + "/" + name;
+                if (!present) {
+                    to.upload(path, () -> {
+                        InputStream in = app.getContentResolver().openInputStream(uri);
+                        if (in == null) throw new java.io.IOException("The file cannot be opened");
+                        return in;
+                    }, bytes, n -> shown.at(n, bytes));
+                }
+                to.post("/api/cast", new JSONObject().put("action", "play").put("path", path));
+                shown.finish("Playing on the Pi", null);
+                app.runOnUiThread(() -> {
+                    if (!app.isDestroyed()) app.remote.openCast();
+                });
+            } catch (Exception e) {
+                shown.finish(e instanceof MainActivity.Cancelled ? "Stopped" : "Could not play: " + MainActivity.reason(e), null);
+            }
+        });
+        app.remote.openCast();
     }
 
     // ---------------- sharing to other apps ----------------

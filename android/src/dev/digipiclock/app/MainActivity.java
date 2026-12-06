@@ -31,7 +31,8 @@ import java.util.concurrent.Executors;
 
 /** The frame every screen sits in: header, content, transfers and navigation. */
 public class MainActivity extends Activity {
-    static final int PICK_UPLOAD = 1, PICK_PRINT = 2;
+    static final int PICK_UPLOAD = 1, PICK_PRINT = 2, PICK_CAST = 3;
+    private static final int CAPTURE = 4;
     static final int HOME = 0, FILES = 1, REMOTE = 2, PRINT = 3, SETTINGS = 4;
     private static final String[] TITLES = {"Home", "Files", "Remote", "Print", "Settings"};
     private static final int[] ICONS = {R.drawable.ic_home, R.drawable.ic_files, R.drawable.ic_control,
@@ -68,7 +69,7 @@ public class MainActivity extends Activity {
     final FilesScreen files = new FilesScreen(this);
     final PrintScreen print = new PrintScreen(this);
     private final HomeScreen home = new HomeScreen(this);
-    private final RemoteScreen remote = new RemoteScreen(this);
+    final RemoteScreen remote = new RemoteScreen(this);
     final SettingsScreen settings = new SettingsScreen(this);
 
     @Override
@@ -153,6 +154,17 @@ public class MainActivity extends Activity {
             else if (api == null) toast("Pair this phone with the Pi first, then share again.");
             else {
                 files.incoming(shared);
+                return true;
+            }
+            return false;
+        }
+        if (intent.getComponent() != null && intent.getComponent().getClassName().endsWith(".PlayOnPi")
+                && Intent.ACTION_SEND.equals(intent.getAction())) {
+            java.util.List<Uri> shared = contentOf(java.util.Collections.singletonList(intent.getParcelableExtra(Intent.EXTRA_STREAM)));
+            if (shared.isEmpty()) toast("There is no file in what was shared.");
+            else if (api == null) toast("Pair this phone with the Pi first, then share again.");
+            else {
+                files.castFromPhone(shared.get(0));
                 return true;
             }
             return false;
@@ -611,13 +623,28 @@ public class MainActivity extends Activity {
             intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/jpeg", "image/png", "text/plain"});
         }
         if (request == PICK_UPLOAD) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        if (request == PICK_CAST) intent.setType("video/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"});
         startActivityForResult(intent, request);
+    }
+
+    /** Android asks the user each time before any app may see the screen. */
+    void askToMirror() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
+        }
+        android.media.projection.MediaProjectionManager capture = getSystemService(android.media.projection.MediaProjectionManager.class);
+        // the whole screen, not one app: only that follows you from app to app
+        startActivityForResult(android.os.Build.VERSION.SDK_INT >= 34 ? capture.createScreenCaptureIntent(
+                android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) : capture.createScreenCaptureIntent(), CAPTURE);
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         if (result != RESULT_OK || data == null) return;
-        if (request == PICK_PRINT && data.getData() != null) print.choose(data.getData());
+        if (request == CAPTURE) Mirror.start(this, result, data);
+        else if (request == PICK_CAST && data.getData() != null) files.castFromPhone(data.getData());
+        else if (request == PICK_PRINT && data.getData() != null) print.choose(data.getData());
         else if (request == PICK_UPLOAD) {
             java.util.List<Uri> chosen = new java.util.ArrayList<>();
             android.content.ClipData many = data.getClipData();

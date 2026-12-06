@@ -80,6 +80,33 @@ final class Api {
         }
     }
 
+    /** An open connection the phone's screen can be written into; the Pi has accepted before this returns. */
+    java.net.Socket mirror() throws IOException {
+        URL to = new URL(base);
+        java.net.Socket line = new java.net.Socket();
+        try {
+            line.connect(new java.net.InetSocketAddress(to.getHost(), to.getPort()), 8000);
+            line.setSoTimeout(15000);
+            line.getOutputStream().write(("PUT /api/mirror HTTP/1.1\r\nHost: " + to.getHost() + "\r\nAuthorization: Bearer " + token
+                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            InputStream in = line.getInputStream();
+            ByteArrayOutputStream head = new ByteArrayOutputStream();
+            for (int c; head.size() < 4000 && !head.toString("US-ASCII").endsWith("\r\n\r\n") && (c = in.read()) >= 0; ) head.write(c);
+            String[] status = head.toString("US-ASCII").split(" ", 3);
+            if (status.length > 1 && status[1].equals("200")) return line;
+            String why = "The Pi would not take the screen";
+            try {
+                why = new JSONObject(read(in)).optString("error", why);
+            } catch (org.json.JSONException ignored) {
+                // keep the general message
+            }
+            throw new Refused(why, status.length > 1 ? Integer.parseInt(status[1].trim()) : 0);
+        } catch (IOException | NumberFormatException e) {
+            line.close();
+            throw e instanceof IOException ? (IOException) e : new IOException("Unexpected answer from the Pi");
+        }
+    }
+
     JSONObject get(String path) throws IOException {
         return answer(open("GET", path));
     }

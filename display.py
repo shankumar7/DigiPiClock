@@ -12,6 +12,7 @@ WAKE_SECONDS = 30
 
 _lock = threading.Lock()
 _wake_until = 0
+_held = False  # something is being shown over the clock
 _settings = None
 
 
@@ -66,7 +67,7 @@ def apply():
     with _lock:
         s, now = settings(), time.localtime()
         minute = now.tm_hour * 60 + now.tm_min
-        awake, phone = time.monotonic() < _wake_until, presence.state()
+        awake, phone = _held or time.monotonic() < _wake_until, presence.state()
         percent, off = level(s, minute, awake), is_off(s, phone, awake)
         path, ok = device(), False
         if path:
@@ -102,6 +103,13 @@ def wake():
     global _wake_until
     _wake_until = time.monotonic() + WAKE_SECONDS
     return apply()
+
+
+def hold(on):
+    """Full day brightness for as long as a video or a mirrored screen is up."""
+    global _held
+    _held = on
+    apply()
 
 
 def run():
