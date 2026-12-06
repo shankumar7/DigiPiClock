@@ -126,7 +126,7 @@ final class Api {
             try {
                 JSONObject state;
                 try {
-                    state = get("/api/upload?" + where);
+                    state = uploadState(where);
                 } catch (Refused e) {
                     if (e.code == 409 && allSent) return; // it arrived; only the answer was lost
                     if (e.code != 404) throw e;
@@ -153,7 +153,7 @@ final class Api {
             } catch (IOException dropped) {
                 JSONObject now = null;
                 try {
-                    now = get("/api/upload?" + where);
+                    now = uploadState(where);
                 } catch (Refused e) {
                     if (e.code == 409) allSent = true;
                     else if (e.code != 404) throw e;
@@ -176,6 +176,12 @@ final class Api {
                 throw new IOException("Stopped");
             }
         }
+    }
+
+    private JSONObject uploadState(String where) throws IOException {
+        HttpURLConnection c = open("GET", "/api/upload?" + where);
+        c.setReadTimeout(10 * 60_000); // the Pi reads the whole part before answering: minutes for a large video
+        return answer(c);
     }
 
     /** Reads the first `count` bytes and says whether their checksum is the given one. */
