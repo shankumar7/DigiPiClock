@@ -502,8 +502,16 @@
         const height = 480;
         const updateIntervalMs = 60000;
         
+        // Landscapes and nature only: ids of picsum.photos pictures picked by eye, all wider than tall.
+        const NATURE = [10, 11, 12, 13, 14, 15, 16, 17, 18, 28, 29, 37, 46, 54, 62, 66, 71, 74, 77, 93, 110, 112, 116, 124, 128,
+            141, 165, 170, 176, 179, 191, 198, 199, 204, 206, 213, 215, 218, 229, 231, 235, 247, 255, 256,
+            277, 278, 287, 293, 295, 296, 323, 324, 327, 353, 368, 374, 377, 381, 384, 386, 393];
+        let lastShown = [];
         function getWallpaperUrl() {
-            return `https://picsum.photos/${width}/${height}?random=${Date.now()}`;
+            let id;
+            do { id = NATURE[Math.floor(Math.random() * NATURE.length)]; } while (lastShown.includes(id)); // not one of the last few
+            lastShown = lastShown.concat(id).slice(-8);
+            return `https://picsum.photos/id/${id}/${width}/${height}`;
         }
 
         bg1.src = getWallpaperUrl();
