@@ -12,7 +12,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter android:label="Print with DigiPi">
+        </activity>
+        <activity-alias android:name=".Print" android:targetActivity=".MainActivity" android:exported="true"
+            android:label="Print with DigiPi" android:icon="@drawable/icon">
+            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
@@ -20,6 +23,16 @@
                 <data android:mimeType="image/png" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <!-- "Upload to DigiPi" in the share menu of the gallery and every other app. -->
+        <activity-alias android:name=".SaveToPi" android:targetActivity=".MainActivity" android:exported="true"
+            android:label="Upload to DigiPi" android:icon="@drawable/icon">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

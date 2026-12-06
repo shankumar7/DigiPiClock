@@ -24,6 +24,7 @@ PAIRING = os.path.join(DIR, 'remote-pairing.json')
 NAS_ROOT = '/srv/nas'
 CODE_SECONDS, CODE_TRIES = 180, 5
 THUMBS = os.path.expanduser('~/.cache/digipi/thumbs')  # on the SD card: nothing is ever written to the drives to view them
+TRASH = '.digipi-trash'  # on each drive: deleting is a rename, so it is instant and can be undone
 SIDES = {'small': 320, 'large': 2048}  # a grid tile, or a full screen without sending a whole camera original
 _thumbing = threading.Semaphore(3)  # a fanless Pi: two pictures at a time
 
@@ -131,6 +132,193 @@ def store(path, source, length):
     finally:
         if os.path.exists(part):
             os.remove(part)
+
+
+_changing = threading.Lock()  # one change to the drives at a time
+job = {'running': False}  # the copy in progress, or how the last one ended
+
+
+def entry(path):
+    """The item itself, for changing it. Its last part is not followed: a link is acted on, never its target."""
+    parts = [p for p in str(path).split('/') if p]
+    if len(parts) < 2 or parts[-1] in ('.', '..') or TRASH in parts:  # a drive itself is never changed
+        raise ValueError(path)
+    full = os.path.join(resolve('/'.join(parts[:-1])), parts[-1])
+    if '\0' in full or not os.path.lexists(full):
+        raise FileNotFoundError(path)
+    return full
+
+
+def folder_at(path):
+    full = resolve(path)
+    if TRASH in str(path).split('/') or not os.path.isdir(full):
+        raise ValueError(path)
+    return full
+
+
+def vacant(folder, name):
+    """folder/name, only if nothing is there. shortcut: a Samba user could create it in between."""
+    if not isinstance(name, str) or not name or name.startswith('.') or '/' in name or '\0' in name:
+        raise ValueError(name)
+    target = os.path.join(folder, name)
+    if os.path.lexists(target):  # os.rename would silently replace it
+        raise FileExistsError(name)
+    return target
+
+
+def share_of(path):
+    return str(path).strip('/').split('/')[0]
+
+
+def rename(path, name):
+    with _changing:
+        full = entry(path)
+        os.rename(full, vacant(os.path.dirname(full), name))
+
+
+def move(path, to):
+    """Within one drive only, so nothing is ever copied and then deleted."""
+    if share_of(path) != share_of(to):
+        raise OSError('moving works within one drive. Use Copy, then delete the original')
+    with _changing:
+        full, folder = entry(path), folder_at(to)
+        if folder == full or folder.startswith(full + os.sep):
+            raise OSError('a folder cannot be moved into itself')
+        os.rename(full, vacant(folder, os.path.basename(full)))
+
+
+def tree_size(full):
+    if os.path.islink(full) or not os.path.isdir(full):
+        return os.lstat(full).st_size
+    return sum(os.lstat(os.path.join(top, n)).st_size for top, _, names in os.walk(full) for n in names)
+
+
+# shortcut: a restart during a copy leaves a hidden .copy-* folder using space; sweep them if that ever happens
+def copy_into(path, to, background=True):
+    """Copies a file or folder, to this drive or the other. Appears under its name only once complete."""
+    full, folder = entry(path), folder_at(to)
+    if folder == full or folder.startswith(full + os.sep):
+        raise OSError('a folder cannot be copied into itself')
+    name = os.path.basename(full)
+    vacant(folder, name)
+    total = tree_size(full)
+    if shutil.disk_usage(folder).free < total:
+        raise OSError('not enough space')
+    with _changing:
+        if job['running']:
+            raise OSError('another copy is still running')
+        job.clear()
+        job.update(running=True, name=name, to=to, done=0, total=total, error=None)
+
+    def one(source, target):
+        shutil.copy2(source, target)
+        job['done'] += os.path.getsize(target)
+
+    def work():
+        part = None
+        try:
+            part = tempfile.mkdtemp(prefix='.copy-', dir=folder)
+            made = os.path.join(part, name)
+            if os.path.islink(full):
+                os.symlink(os.readlink(full), made)
+            elif os.path.isdir(full):
+                shutil.copytree(full, made, symlinks=True, copy_function=one)
+            else:
+                one(full, made)
+            with _changing:
+                os.rename(made, vacant(folder, name))
+        except (OSError, ValueError, shutil.Error) as e:
+            if isinstance(e, shutil.Error):
+                job['error'] = f'{len(e.args[0])} files could not be read; nothing was copied'
+            else:
+                job['error'] = getattr(e, 'strerror', None) or str(e) or 'the copy failed'
+        finally:
+            if part:
+                shutil.rmtree(part, ignore_errors=True)  # our own half-made copy only
+            job['running'] = False
+
+    if background:
+        threading.Thread(target=work, daemon=True).start()
+    else:
+        work()
+
+
+def trash(path):
+    with _changing:
+        full = entry(path)
+        root = resolve(share_of(path))
+        box = os.path.join(root, TRASH, f'{int(time.time())}-{secrets.token_hex(4)}')
+        os.makedirs(os.path.join(box, 'files'))
+        with open(os.path.join(box, 'info.json'), 'w') as f:
+            json.dump({'from': os.path.relpath(full, root), 'size': tree_size(full), 'dir': os.path.isdir(full)}, f)
+        try:
+            os.rename(full, os.path.join(box, 'files', os.path.basename(full)))
+        except OSError:
+            shutil.rmtree(box, ignore_errors=True)
+            raise
+
+
+def trashed():
+    found = []
+    for share in shares():
+        top = os.path.join(NAS_ROOT, share, TRASH)
+        for box in os.listdir(top) if os.path.isdir(top) else []:
+            info = load(os.path.join(top, box, 'info.json'), None)
+            if info:
+                found.append({'id': f'{share}/{box}', 'path': f"{share}/{info['from']}", 'dir': info['dir'],
+                              'size': info['size'], 'time': int(box.split('-')[0])})
+    return sorted(found, key=lambda e: -e['time'])
+
+
+def box_at(ident):
+    share, _, box = str(ident).partition('/')
+    if share not in shares() or not re.fullmatch(r'\d+-[0-9a-f]{8}', box):
+        raise ValueError(ident)
+    full = os.path.join(resolve(share), TRASH, box)
+    if not os.path.isdir(full):
+        raise FileNotFoundError(ident)
+    return share, full
+
+
+def restore(ident):
+    with _changing:
+        share, box = box_at(ident)
+        info = load(os.path.join(box, 'info.json'), None)
+        if not info:
+            raise FileNotFoundError(ident)
+        parent, name = os.path.split(info['from'])
+        folder = resolve(f'{share}/{parent}')
+        os.makedirs(folder, exist_ok=True)  # the folder it came from may be gone too
+        os.rename(os.path.join(box, 'files', name), vacant(folder, name))
+        shutil.rmtree(box)
+
+
+def erase(ident=None):
+    """Permanent. One item in the trash, or all of it."""
+    with _changing:
+        for found in [ident] if ident else [e['id'] for e in trashed()]:
+            shutil.rmtree(box_at(found)[1])
+
+
+def manage(data):
+    action = data['action']
+    if action == 'rename':
+        rename(data['path'], data['name'])
+    elif action == 'move':
+        move(data['path'], data['to'])
+    elif action == 'copy':
+        copy_into(data['path'], data['to'])
+    elif action == 'trash':
+        trash(data['path'])
+    elif action == 'restore':
+        restore(data['id'])
+    elif action == 'erase':
+        if data.get('confirm') is not True:
+            raise ValueError
+        erase(data.get('id'))
+    else:
+        raise ValueError(action)
+    return {'error': None}
 
 
 def byte_range(header, size):
@@ -284,6 +472,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(printing.status())
         if path == '/api/update':
             return self.reply(updater.status())
+        if path == '/api/screen':
+            return self.reply(display.apply())
+        if path == '/api/trash':
+            return self.reply({'entries': trashed()})
+        if path == '/api/job':
+            return self.reply(dict(job))
         if path == '/api/files':
             return self.reply({'entries': listing(query.get('path', ''))})
         if path == '/api/file':
@@ -312,7 +506,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/print/cancel':
             return self.reply({'error': printing.cancel(data['job'])})
         if path == '/api/screen':
-            return self.reply(display.change({'day': data['day']}))
+            return self.reply(display.change(data))  # display.clean refuses anything but its own settings
+        if path == '/api/manage':
+            return self.reply(manage(data))
         if path == '/api/restart':
             if data.get('confirm') is not True:
                 raise ValueError
@@ -458,6 +654,37 @@ def selftest():
             assert call('/api/file?path=usb1/new.txt', good, 'PUT', b'data')[0] == 409
             assert call('/api/restart', good, 'POST', b'{}')[0] == 400
             assert call('/api/update', good, 'POST', b'{}')[0] == 400 and call('/api/update', method='POST', body=b'{}')[0] == 401
+            def ask(**data):
+                return call('/api/manage', good, 'POST', json.dumps(data).encode())[0]
+            assert call('/api/manage', method='POST', body=b'{}')[0] == 401
+            os.makedirs(os.path.join(share, 'docs'))
+            assert ask(action='rename', path='usb1/new.txt', name='old.txt') == 200
+            assert ask(action='rename', path='usb1/old.txt', name='f.txt') == 409, 'rename overwrote'
+            for name in ('..', '.hidden', 'a/b', ''):
+                assert ask(action='rename', path='usb1/old.txt', name=name) == 400, name
+            for path in ('usb1', 'usb1/..', 'usb1/../cfg', 'usb1/escape/cfg'):
+                assert ask(action='trash', path=path) == 400, path
+            assert ask(action='move', path='usb1/old.txt', to='usb1/docs') == 200
+            assert ask(action='move', path='usb1/docs', to='usb1/docs') == 500
+            assert ask(action='move', path='usb1/f.txt', to='usb2') == 500, 'moved across drives'
+            # a link is deleted itself; what it points at stays
+            assert ask(action='trash', path='usb1/escape') == 200 and os.path.isdir(os.path.join(top, 'nas'))
+            assert not os.path.lexists(os.path.join(share, 'escape'))
+            assert ask(action='trash', path='usb1/docs') == 200
+            gone = [e for e in trashed() if e['path'] == 'usb1/docs'][0]
+            assert gone['dir'] and gone['size'] == 4 and b'docs' not in call('/api/files?path=usb1', good)[1]
+            assert call('/api/trash', good)[0] == 200
+            assert ask(action='restore', id=gone['id']) == 200
+            assert open(os.path.join(share, 'docs', 'old.txt'), 'rb').read() == b'data'
+            assert ask(action='restore', id='usb1/../../x') == 400
+            assert ask(action='erase') == 400 and trashed(), 'erased without being told twice'
+            assert ask(action='erase', confirm=True) == 200 and not trashed() and os.path.isdir(os.path.join(top, 'nas'))
+            os.makedirs(os.path.join(share, 'target'))
+            copy_into('usb1/docs', 'usb1/target', background=False)
+            assert job['error'] is None and job['done'] == job['total'] == 4
+            assert sorted(os.listdir(os.path.join(share, 'target'))) == ['docs'] and os.path.isdir(os.path.join(share, 'docs'))
+            assert ask(action='copy', path='usb1/docs', to='usb1/target') == 409
+            assert call('/api/screen', good, 'POST', b'{"path": 1}')[0] == 400
             server.shutdown()
         finally:
             os.path.ismount, shares = real_mounted, real_shares

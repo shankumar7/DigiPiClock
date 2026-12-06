@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
         build();
         Viewer.wipe(this);
         trimThumbnails();
-        if (!accept(getIntent())) show(HOME);
+        if (!accept(getIntent())) show(prefs.getInt("start", HOME));
         settings.checkForUpdate(false);
     }
 
@@ -106,7 +106,14 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** A shared file to print, or the result of installing an update. */
+    /** Only content other apps hand over; a file:// address could name this app's own private files. */
+    private static java.util.List<Uri> contentOf(java.util.List<Uri> offered) {
+        java.util.List<Uri> safe = new java.util.ArrayList<>();
+        if (offered != null) for (Uri u : offered) if (u != null && "content".equals(u.getScheme())) safe.add(u);
+        return safe;
+    }
+
+    /** Files shared to be uploaded, a shared file to print, or the result of installing an update. */
     private boolean accept(Intent intent) {
         if (intent == null) return false;
         if (Updater.INSTALL_STATUS.equals(intent.getAction())) {
@@ -116,6 +123,19 @@ public class MainActivity extends Activity {
                 if (confirm != null) startActivity(confirm);
             } else if (status != PackageInstaller.STATUS_SUCCESS) {
                 toast("The update was not installed. " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            }
+            return false;
+        }
+        boolean several = Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction());
+        if (intent.getComponent() != null && intent.getComponent().getClassName().endsWith(".SaveToPi")
+                && (several || Intent.ACTION_SEND.equals(intent.getAction()))) {
+            java.util.List<Uri> shared = contentOf(several ? intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                    : java.util.Collections.singletonList(intent.getParcelableExtra(Intent.EXTRA_STREAM)));
+            if (shared.isEmpty()) toast("There is no file in what was shared.");
+            else if (api == null) toast("Pair this phone with the Pi first, then share again.");
+            else {
+                files.incoming(shared);
+                return true;
             }
             return false;
         }
@@ -497,14 +517,30 @@ public class MainActivity extends Activity {
         if (request == PICK_PRINT) {
             intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/jpeg", "image/png", "text/plain"});
         }
+        if (request == PICK_UPLOAD) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(intent, request);
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
-        if (request == PICK_PRINT) print.choose(data.getData());
-        else if (request == PICK_UPLOAD) files.upload(data.getData());
+        if (result != RESULT_OK || data == null) return;
+        if (request == PICK_PRINT && data.getData() != null) print.choose(data.getData());
+        else if (request == PICK_UPLOAD) {
+            java.util.List<Uri> chosen = new java.util.ArrayList<>();
+            android.content.ClipData many = data.getClipData();
+            if (many != null) for (int i = 0; i < many.getItemCount(); i++) chosen.add(many.getItemAt(i).getUri());
+            else chosen.add(data.getData());
+            files.upload(contentOf(chosen));
+        }
+    }
+
+    long sizeOf(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) {
+            // unknown
+        }
+        return -1;
     }
 
     String nameOf(Uri uri) {

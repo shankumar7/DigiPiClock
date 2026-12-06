@@ -234,14 +234,21 @@ Anyone on your local network or tailnet can print.
 A small native app for your phone, from anywhere:
 
 - **Home:** time, drive space, Pi health and one-tap shortcuts.
-- **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. Upload, new folder, search and sort are there too. Thumbnails need `python3-pil` on the Pi.
+- **Files:** browse the NAS drives and open files inside the app, without saving them to the phone first: photos (pinch to zoom, swipe to the next), PDFs, text, video and sound. Word, PowerPoint and OpenDocument files show their text only. Files over 100 MB other than video and sound, and other types, need **Save**. Upload, new folder, search and sort are there too, as are rename, move, copy (also between drives), multi-select and delete. Thumbnails need `python3-pil` on the Pi.
+- **Recycle bin:** deleting moves a file to `.digipi-trash` on the same drive, where it still uses space
+  until you restore it or empty the bin. Moving works within one drive; between drives, copy and then delete.
+- **Share to the Pi:** choose **Upload to DigiPi** in the share menu of your gallery or any app, open a folder
+  and upload. A name already on the drive is skipped, never replaced.
+- **Settings:** the start screen, folder layout, sorting, previews and cache; the clock screen's brightness
+  and night times.
 - **Speed and reliability:** a folder you have visited appears at once and refreshes behind; large photos
   open as screen-sized copies (**Save** keeps the original) and the next one is fetched ahead; a download
   that drops carries on where it stopped. Uploads do not resume.
 - **Remote:** fan, TV direction pad, monitor input, brightness and volume.
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
-- **Updates:** checks this repository's GitHub releases once a day, then downloads and installs on request.
+- **Updates:** checks this repository's GitHub releases once a day, then downloads and installs on request. A dropped
+  download resumes, and the file's checksum and signing key are checked before installing.
 - **Update the Pi:** in Settings, install the latest `main` of this repository on the Pi. It runs the new
   version's self-tests first and changes nothing if one fails.
 
@@ -273,8 +280,8 @@ round). If you fork, change the release address in `Updater.java`.
 python3 ~/DigiPiClock/remote.py pair
 ```
 
-The code works once, for 3 minutes. `python3 remote.py forget` signs every phone out. Uploads never
-overwrite a file, there is no delete from the app, and the Pi can be restarted but not shut down.
+The code works once, for 3 minutes. `python3 remote.py forget` signs every phone out. Uploads, renames,
+moves and copies never overwrite a file, and the Pi can be restarted but not shut down.
 Printing needs the printing setup above. After updating the code on the Pi by hand, restart the service with
 `systemctl --user restart digipi-monitor`.
 
@@ -444,7 +451,7 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
 
 - The dashboard listens only on `127.0.0.1` and accepts actions only from its own page.
 - The app service listens only on the Pi's Tailscale address, needs the token a phone got by pairing,
-  and can read and add files only inside the NAS drives. Anyone holding a paired, unlocked phone has
+  and can read, add, rename, move and delete files, only inside the NAS drives. Anyone holding a paired, unlocked phone has
   that access. The app keeps small thumbnails of pictures you have browsed in its private cache; **Forget
   this Pi** removes them. The Pi keeps its resized copies in `~/.cache/digipi/thumbs`.
 - Shares need a password. The NAS firewall allows SSH and SMB from your local network and Tailscale.

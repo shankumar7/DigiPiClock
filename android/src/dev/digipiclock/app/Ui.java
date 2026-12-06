@@ -323,6 +323,36 @@ final class Ui {
         box.animate().translationY(0).alpha(1f).setDuration(300).setInterpolator(EASE).start();
     }
 
+    /** A panel of choices about one thing. */
+    void menu(String title, String[] labels, Runnable[] actions) {
+        Dialog dialog = new Dialog(context);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(22), dp(20), dp(20));
+        box.setBackground(framed(0xFF18231E, 22));
+        TextView head = text(title, 17, INK, true);
+        head.setMaxLines(2);
+        box.addView(head);
+        for (int i = 0; i < labels.length; i++) {
+            final Runnable action = actions[i];
+            gap(box, button(labels[i], false, () -> {
+                dialog.dismiss();
+                action.run();
+            }), i == 0 ? 14 : 8);
+        }
+        FrameLayout frame = new FrameLayout(context);
+        frame.setPadding(dp(10), 0, dp(10), dp(10));
+        frame.addView(box);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context); // short or sideways screens
+        scroll.addView(frame);
+        dialog.setContentView(scroll);
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(0));
+        window.setGravity(Gravity.BOTTOM);
+        window.setLayout(FILL, WRAP);
+        dialog.show();
+    }
+
     /** Content arrives in reading order; only the first few are staggered. */
     static void arrive(View v, int index) {
         float rise = 18 * v.getResources().getDisplayMetrics().density;

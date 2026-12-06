@@ -21,18 +21,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.IntConsumer;
 
 /**
- * Updates from this project's GitHub releases, over HTTPS only. Android installs an update only if it is
- * signed with the same key as the installed app, and asks the user first.
+ * Updates from this project's GitHub releases, over HTTPS only. A download resumes after a drop, and is
+ * checked (checksum, app name, version, signing key) before Android is asked to install it.
  */
 final class Updater {
     static final String LATEST = "https://api.github.com/repos/shankumar7/DigiPiClock/releases/latest";
     static final String INSTALL_STATUS = "dev.digipiclock.app.INSTALL_STATUS";
 
     static final class Release {
-        final String version, notes, url;
+        final String version, notes, url, sha256;
         final long size;
 
-        Release(String version, String notes, String url, long size) {
+        Release(String version, String notes, String url, long size, String sha256) {
+            this.sha256 = sha256;
             this.version = version;
             this.notes = notes;
             this.url = url;
@@ -93,7 +94,8 @@ final class Updater {
                 JSONObject a = assets.getJSONObject(i);
                 if (a.getString("name").equals("DigiPi.apk"))
                     return new Release(json.getString("tag_name").replaceFirst("^v", ""), json.optString("body"),
-                            a.getString("browser_download_url"), a.getLong("size"));
+                            a.getString("browser_download_url"), a.getLong("size"),
+                            a.optString("digest").startsWith("sha256:") ? a.getString("digest").substring(7) : null);
             }
             return null;
         } catch (org.json.JSONException e) {
@@ -104,25 +106,76 @@ final class Updater {
     }
 
     static File download(Context context, Release release, IntConsumer percent) throws IOException {
-        File target = new File(context.getCacheDir(), "update.apk");
-        HttpURLConnection c = open(release.url);
-        try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(target)) {
-            byte[] block = new byte[65536];
-            long total = 0;
-            int last = -1;
-            for (int n; (n = in.read(block)) > 0; ) {
-                out.write(block, 0, n);
-                total += n;
-                int now = (int) (total * 100 / Math.max(1, release.size));
-                if (now != last) percent.accept(last = now);
+        // named by version and size, so a part-download is only ever continued into the same release
+        File target = new File(context.getCacheDir(), "update-" + release.version.replaceAll("[^0-9.]", "") + "-" + release.size + ".apk");
+        for (int tries = 0; target.length() < release.size; tries++) {
+            if (tries == 5) throw new IOException("The download keeps stopping. Tap again to carry on");
+            long have = target.length();
+            HttpURLConnection c = null;
+            try {
+                c = open(release.url);
+                if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+                int code = c.getResponseCode();
+                if (code != 200 && code != 206) throw new IOException("GitHub answered " + code);
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(target, code == 206)) {
+                    byte[] block = new byte[65536];
+                    long total = code == 206 ? have : 0;
+                    for (int n; (n = in.read(block)) > 0; ) {
+                        out.write(block, 0, n);
+                        total += n;
+                        percent.accept((int) (total * 100 / Math.max(1, release.size)));
+                    }
+                }
+            } catch (IOException dropped) {
+                if (tries == 4) throw dropped;
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    throw new IOException("Stopped");
+                }
+            } finally {
+                if (c != null) c.disconnect();
             }
-            if (total != release.size) throw new IOException("The download was cut off");
-        } finally {
-            c.disconnect();
         }
-        PackageInfo info = context.getPackageManager().getPackageArchiveInfo(target.getPath(), 0);
-        if (info == null || !context.getPackageName().equals(info.packageName)) throw new IOException("That file is not this app");
+        String wrong = problem(context, release, target);
+        if (wrong != null) {
+            target.delete();
+            throw new IOException(wrong);
+        }
         return target;
+    }
+
+    /** Why this file must not be installed, or null. */
+    private static String problem(Context context, Release release, File apk) throws IOException {
+        if (apk.length() != release.size) return "The download is the wrong size";
+        if (release.sha256 != null && !release.sha256.equalsIgnoreCase(sha256(apk))) return "The download is damaged or altered";
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        int signing = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
+        PackageInfo found = pm.getPackageArchiveInfo(apk.getPath(), signing);
+        if (found == null || !context.getPackageName().equals(found.packageName)) return "That file is not this app";
+        try {
+            PackageInfo mine = pm.getPackageInfo(context.getPackageName(), signing);
+            if (found.getLongVersionCode() <= mine.getLongVersionCode()) return "That release is not newer than this app";
+            // some Android versions do not read a file's signer; Android still refuses a different key when installing
+            if (found.signingInfo != null && !java.util.Arrays.equals(found.signingInfo.getApkContentsSigners(),
+                    mine.signingInfo.getApkContentsSigners())) return "That app is signed by someone else";
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "Could not check the update";
+        }
+        return null;
+    }
+
+    private static String sha256(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] block = new byte[65536];
+            for (int n; (n = in.read(block)) > 0; ) digest.update(block, 0, n);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) hex.append(String.format("%02x", b & 0xff));
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
     }
 
     static void install(Context context, File apk) throws IOException {

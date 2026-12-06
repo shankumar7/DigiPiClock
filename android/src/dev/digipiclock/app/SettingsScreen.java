@@ -8,11 +8,12 @@ import android.widget.TextView;
 
 import java.io.File;
 
-/** App updates, this phone's pairing, and restarting the Pi. */
+/** App updates, how the app behaves, the clock's screen, pairing, and the Pi itself. */
 final class SettingsScreen {
     private final MainActivity app;
     private Updater.Release available;
     private boolean updating = false;
+    private int part = 0; // this app, the clock, the Pi
 
     SettingsScreen(MainActivity app) {
         this.app = app;
@@ -20,7 +21,18 @@ final class SettingsScreen {
 
     void show() {
         Ui ui = app.ui;
-        app.subtitle("App, pairing and the Pi");
+        app.subtitle("This app, the clock and the Pi");
+        app.add(ui.segments(new String[]{"App", "Clock", "Pi"}, part, i -> {
+            part = i;
+            app.show(MainActivity.SETTINGS);
+        }));
+        if (part == 1) clockScreen();
+        else if (part == 2) pi();
+        else thisApp();
+    }
+
+    private void thisApp() {
+        Ui ui = app.ui;
         LinearLayout update = ui.card();
         update.addView(ui.serif("DigiPi " + Updater.installed(app), 22));
         TextView state = ui.text(available == null ? "Updates come from this project's GitHub releases."
@@ -39,6 +51,8 @@ final class SettingsScreen {
                 : ui.button("Download and install", true, this::install), 16);
         app.add(update);
 
+        preferences();
+
         LinearLayout phone = ui.card();
         phone.addView(ui.text("This phone", 16, Ui.INK, true));
         ui.gap(phone, ui.text("Paired with " + app.prefs.getString("address", ""), 14, Ui.SOFT, false), 6);
@@ -50,7 +64,10 @@ final class SettingsScreen {
             app.show(MainActivity.HOME);
         })), 16);
         app.add(phone);
+    }
 
+    private void pi() {
+        Ui ui = app.ui;
         LinearLayout pi = ui.card();
         pi.addView(ui.text("Raspberry Pi", 16, Ui.INK, true));
         software(pi);
@@ -58,6 +75,78 @@ final class SettingsScreen {
         ui.gap(pi, ui.button("Restart the Pi", false, () -> ui.sheet("Restart the Pi?", null, "Restart",
                 () -> app.command("/api/restart", "confirm", true))), 16);
         app.add(pi);
+    }
+
+    private void preferences() {
+        Ui ui = app.ui;
+        LinearLayout card = ui.card();
+        card.addView(ui.text("Preferences", 16, Ui.INK, true));
+        choice(card, "Open the app on", "start", new String[]{"Home", "Files", "Remote", "Print"});
+        choice(card, "Show folders as", "view", new String[]{"Automatic", "List", "Grid"});
+        choice(card, "Sort files by", "sort", new String[]{"Name", "Newest", "Largest"});
+        toggle(card, "Picture previews", app.prefs.getBoolean("thumbs", true),
+                on -> app.prefs.edit().putBoolean("thumbs", on).apply());
+        toggle(card, "Look for app updates daily", app.prefs.getBoolean("auto", true),
+                on -> app.prefs.edit().putBoolean("auto", on).apply());
+        long kept = folderSize(app.getCacheDir());
+        ui.gap(card, ui.button("Clear cached files (" + FilesScreen.size(kept) + ")", false, () -> {
+            app.files.forget();
+            Viewer.wipe(app);
+            app.show(MainActivity.SETTINGS);
+        }), 16);
+        app.add(card);
+    }
+
+    private static long folderSize(File at) {
+        File[] inside = at.listFiles();
+        if (inside == null) return at.length();
+        long total = 0;
+        for (File f : inside) total += folderSize(f);
+        return total;
+    }
+
+    private void choice(LinearLayout card, String name, String key, String[] options) {
+        app.ui.gap(card, app.ui.text(name, 14, Ui.SOFT, false), 14);
+        app.ui.gap(card, app.ui.segments(options, app.prefs.getInt(key, 0), i -> app.prefs.edit().putInt(key, i).apply()), 6);
+    }
+
+    private void toggle(LinearLayout card, String name, boolean on, java.util.function.Consumer<Boolean> set) {
+        app.ui.gap(card, app.ui.text(name, 14, Ui.SOFT, false), 14);
+        app.ui.gap(card, app.ui.segments(new String[]{"On", "Off"}, on ? 0 : 1, i -> set.accept(i == 0)), 6);
+    }
+
+    /** The Pi's own display: brightness, its night times, and switching off when the phone leaves. */
+    private void clockScreen() {
+        Ui ui = app.ui;
+        LinearLayout card = ui.card();
+        card.addView(ui.text("Clock screen", 16, Ui.INK, true));
+        TextView state = ui.text("Reading its settings…", 14, Ui.SOFT, false);
+        ui.gap(card, state, 6);
+        app.add(card);
+        app.work(() -> app.api.get("/api/screen"), s -> {
+            card.removeView(state);
+            ui.gap(card, ui.fill("Day", s.getInt("day"), v -> app.command("/api/screen", "day", v)), 12);
+            toggle(card, "Dim at night", s.getBoolean("schedule"), on -> app.command("/api/screen", "schedule", on));
+            ui.gap(card, ui.fill("Night", s.getInt("night"), v -> app.command("/api/screen", "night", v)), 12);
+            ui.gap(card, ui.row(time("Night from", "start", s.getInt("start")), time("until", "end", s.getInt("end"))), 12);
+            toggle(card, "Screen off when your phone leaves", s.getBoolean("away_off"),
+                    on -> app.command("/api/screen", "away_off", on));
+        }, why -> state.setText(why.startsWith("Not found") ? "Update the Pi first (below) to change these." : why));
+    }
+
+    private TextView time(String label, String key, int minutes) {
+        int[] now = {minutes};
+        TextView[] button = new TextView[1];
+        button[0] = app.ui.button(label + " " + clock(minutes), false, () -> new android.app.TimePickerDialog(app, (v, h, m) -> {
+            now[0] = h * 60 + m;
+            button[0].setText(label + " " + clock(now[0]));
+            app.command("/api/screen", key, now[0]);
+        }, now[0] / 60, now[0] % 60, true).show());
+        return button[0];
+    }
+
+    private static String clock(int minutes) {
+        return String.format(java.util.Locale.US, "%02d:%02d", minutes / 60, minutes % 60);
     }
 
     private boolean piUpdating = false;
@@ -134,6 +223,7 @@ final class SettingsScreen {
 
     /** Asks GitHub at most once a day by itself, or whenever the button is pressed. */
     void checkForUpdate(boolean asked) {
+        if (!asked && !app.prefs.getBoolean("auto", true)) return;
         if (!asked && System.currentTimeMillis() - app.prefs.getLong("checked", 0) < 24 * 3600_000L) return;
         app.background(() -> {
             try {

@@ -35,7 +35,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Browse the NAS drives and look at what is on them; save, upload and make folders. */
+/** Browse the NAS drives: look at, save, upload, rename, move, copy and delete what is on them. */
 final class FilesScreen {
     private static final int PAGE = 60;
 
@@ -47,7 +47,13 @@ final class FilesScreen {
 
     private final MainActivity app;
     String folder = "";
-    private int sort = 0; // name, newest, largest
+    private int sort; // name, newest, largest
+    private boolean bin = false; // looking at what was deleted
+    private boolean selecting = false;
+    private final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
+    private final List<String> carried = new ArrayList<>(); // waiting to be moved or copied somewhere
+    private boolean copying;
+    private final List<Uri> waiting = new ArrayList<>(); // shared from another app, to be uploaded
     private final LruCache<String, Bitmap> thumbs = new LruCache<String, Bitmap>(12 * 1024 * 1024) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
@@ -66,6 +72,11 @@ final class FilesScreen {
         this.app = app;
     }
 
+    /** Settings may have changed how folders are shown. */
+    private int preference(String key) {
+        return app.prefs.getInt(key, 0);
+    }
+
     static String size(long b) {
         if (b >= 1_000_000_000L) return String.format(Locale.US, "%.1f GB", b / 1e9);
         if (b >= 1_000_000L) return String.format(Locale.US, "%.1f MB", b / 1e6);
@@ -78,13 +89,26 @@ final class FilesScreen {
         misses = 0;
         search = "";
         shown = PAGE;
-        app.subtitle(here.isEmpty() ? "Tap a file to view it" : "Hold a file to save it");
+        sort = preference("sort");
+        if (bin) {
+            showBin();
+            return;
+        }
+        app.subtitle(!waiting.isEmpty() ? "Open the folder to upload into"
+                : !carried.isEmpty() ? "Open the folder it should go into"
+                : here.isEmpty() ? "Tap a file to view it" : "Hold anything for more");
         if (!here.isEmpty()) {
             app.add(trail(here));
             app.add(ui.row(ui.button("New folder", false, this::newFolder),
-                    ui.button("Upload", true, () -> app.pick(MainActivity.PICK_UPLOAD))));
+                    ui.button("Upload", true, () -> app.pick(MainActivity.PICK_UPLOAD)),
+                    ui.button(selecting ? "Done" : "Select", false, () -> select(!selecting))));
         }
+        footer(here);
         final LinearLayout page = app.add(app.ui.column());
+        if (here.isEmpty()) ui.gap(app.add(ui.column()), ui.listRow(R.drawable.ic_bin, "Recycle bin", "Restore or remove deleted files", () -> {
+            bin = true;
+            app.show(MainActivity.FILES);
+        }), 8);
         final JSONObject before = seen.get(here);
         Loader waiting = null;
         if (before != null) {
@@ -109,6 +133,11 @@ final class FilesScreen {
     }
 
     void forget() {
+        bin = false;
+        selecting = false;
+        selected.clear();
+        carried.clear();
+        waiting.clear();
         seen.clear();
         thumbs.evictAll();
         File[] old = new File(app.getCacheDir(), "thumbs").listFiles();
@@ -134,9 +163,32 @@ final class FilesScreen {
             return;
         }
         if (!here.isEmpty() && entries.size() > 6) finder(page);
+        selected.retainAll(paths(entries));
         list = app.ui.column();
         page.addView(list);
         fill();
+        if (here.isEmpty()) space();
+    }
+
+    /** Under each drive's name: a bar and what is free. */
+    private void space() {
+        final LinearLayout drives = list;
+        app.work(() -> app.api.get("/api/status"), status -> {
+            JSONArray all = status.optJSONArray("drives");
+            for (int i = 0; all != null && i < all.length(); i++) {
+                JSONObject d = all.getJSONObject(i);
+                View line = drives.findViewWithTag(d.getString("name").toLowerCase(Locale.ROOT));
+                if (line == null || d.optLong("total") == 0) continue;
+                LinearLayout words = line.findViewWithTag("words");
+                android.widget.ProgressBar bar = new android.widget.ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal);
+                bar.setMax(100);
+                bar.setProgress((int) Math.round(d.optDouble("percent")));
+                bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+                bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.LINE));
+                words.addView(bar, new LinearLayout.LayoutParams(-1, app.dp(14)));
+                words.addView(app.ui.text(size(d.optLong("free")) + " free of " + size(d.optLong("total")), 12.5f, Ui.SOFT, false));
+            }
+        }, why -> { });
     }
 
     /** Where you are: every step is a way back. */
@@ -189,6 +241,7 @@ final class FilesScreen {
         app.ui.gap(page, app.ui.segments(dated ? new String[]{"Name", "Newest", "Largest"} : new String[]{"Name", "Largest"},
                 dated ? sort : (sort == 2 ? 1 : 0), i -> {
                     sort = dated || i == 0 ? i : 2;
+                    app.prefs.edit().putInt("sort", sort).apply();
                     fill();
                 }), 8);
     }
@@ -214,7 +267,8 @@ final class FilesScreen {
             return;
         }
         // folders and documents read best as rows; a folder of photos as a grid
-        boolean grid = !folder.isEmpty() && files > 0 && pictures * 3 >= files * 2;
+        int view = preference("view"); // automatic, list, grid
+        boolean grid = !folder.isEmpty() && files > 0 && (view == 2 || view == 0 && pictures * 3 >= files * 2);
         List<Entry> tiles = new ArrayList<>();
         int count = Math.min(shown, wanted.size());
         for (int i = 0; i < count; i++) {
@@ -240,15 +294,29 @@ final class FilesScreen {
         LinearLayout line = new LinearLayout(app);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(app.dp(12), app.dp(10), app.dp(14), app.dp(10));
-        line.setBackground(ui.pressable(Ui.SURFACE, 16));
+        line.setBackground(ui.pressable(selected.contains(e.path) ? 0xFF3D3522 : Ui.SURFACE, 16));
+        line.setSelected(selected.contains(e.path));
         line.addView(face(e, 48), new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
         LinearLayout words = ui.column();
         words.setPadding(app.dp(14), 0, 0, 0);
         TextView name = ui.text(folder.isEmpty() ? e.name.toUpperCase(Locale.ROOT) : e.name, 15.5f, Ui.INK, true);
         name.setMaxLines(2);
         words.addView(name);
-        words.addView(ui.text(e.dir ? (folder.isEmpty() ? "Drive" : "Folder") : size(e.size), 13, Ui.SOFT, false));
+        words.addView(ui.text((selected.contains(e.path) ? "✓ Selected · " : "")
+                + (e.dir ? (folder.isEmpty() ? "Drive" : "Folder") : size(e.size)), 13, selected.contains(e.path) ? Ui.ACCENT : Ui.SOFT, false));
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!folder.isEmpty() && !selecting) {
+            TextView more = ui.text("⋮", 22, Ui.SOFT, true);
+            more.setGravity(Gravity.CENTER);
+            more.setContentDescription("Actions for " + e.name);
+            more.setBackground(ui.pressable(0, 24));
+            ui.tap(more, () -> actions(e));
+            line.addView(more, new LinearLayout.LayoutParams(app.dp(44), app.dp(48)));
+        }
+        if (folder.isEmpty()) {
+            line.setTag(e.name);
+            words.setTag("words");
+        }
         act(line, e, around);
         return line;
     }
@@ -269,6 +337,13 @@ final class FilesScreen {
             p.setMargins(app.dp(6), 0, 0, app.dp(6));
             box.addView(mark, p);
         }
+        if (selected.contains(e.path)) {
+            TextView tick = app.ui.text("✓", 18, Ui.ON_ACCENT, true);
+            tick.setGravity(Gravity.CENTER);
+            tick.setBackground(app.ui.shape(Ui.ACCENT, 14));
+            box.addView(tick, new FrameLayout.LayoutParams(app.dp(28), app.dp(28), Gravity.TOP | Gravity.END));
+        }
+        box.setSelected(selected.contains(e.path));
         box.setContentDescription(e.name + ", " + size(e.size));
         act(box, e, around);
         return box;
@@ -294,7 +369,7 @@ final class FilesScreen {
         label.setPadding(app.dp(4), 0, app.dp(4), 0);
         label.setMaxLines(3);
         box.addView(label, new FrameLayout.LayoutParams(-1, -1));
-        if (Kind.of(e.name) == Kind.IMAGE) {
+        if (Kind.of(e.name) == Kind.IMAGE && app.prefs.getBoolean("thumbs", true)) {
             ImageView picture = new ImageView(app);
             picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
             box.addView(picture, new FrameLayout.LayoutParams(-1, -1));
@@ -348,6 +423,12 @@ final class FilesScreen {
 
     private void act(View v, Entry e, List<Entry> around) {
         app.ui.tap(v, () -> {
+            if (selecting) {
+                if (!selected.remove(e.path)) selected.add(e.path);
+                footer(folder);
+                fill();
+                return;
+            }
             if (e.dir) {
                 folder = e.path;
                 app.show(MainActivity.FILES);
@@ -363,15 +444,248 @@ final class FilesScreen {
             }
             app.openViewer(items, at);
         });
-        if (!e.dir) v.setOnLongClickListener(view -> {
-            app.ui.sheet(e.name, app.ui.text(size(e.size) + " · saved to Downloads/DigiPi", 14, Ui.SOFT, false),
-                    "Save to phone", () -> download(e.path, e.name, e.size));
+        if (!folder.isEmpty()) v.setOnLongClickListener(view -> { // a drive itself cannot be changed
+            actions(e);
             return true;
         });
     }
 
+    // ---------------- changing things ----------------
+
+    private static List<String> paths(List<Entry> of) {
+        List<String> all = new ArrayList<>();
+        for (Entry e : of) all.add(e.path);
+        return all;
+    }
+
+    private void actions(Entry e) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> does = new ArrayList<>();
+        if (!e.dir) {
+            labels.add("Save to phone");
+            does.add(() -> download(e.path, e.name, e.size));
+        }
+        List<String> one = java.util.Collections.singletonList(e.path);
+        labels.add("Rename");
+        does.add(() -> rename(e));
+        labels.add("Move to…");
+        does.add(() -> carry(one, false));
+        labels.add("Copy to…");
+        does.add(() -> carry(one, true));
+        labels.add("Delete");
+        does.add(() -> delete(one, e.name));
+        labels.add("Select several");
+        does.add(() -> {
+            selected.add(e.path);
+            select(true);
+        });
+        app.ui.menu(e.dir ? e.name : e.name + "  ·  " + size(e.size), labels.toArray(new String[0]), does.toArray(new Runnable[0]));
+    }
+
+    private void select(boolean on) {
+        selecting = on;
+        if (!on) selected.clear();
+        app.show(MainActivity.FILES);
+    }
+
+    /** The buttons under the list while something is selected or waiting to be put somewhere. */
+    private void footer(String here) {
+        Ui ui = app.ui;
+        app.footer.removeAllViews();
+        if (!waiting.isEmpty()) {
+            View stop = ui.button("Cancel", false, () -> {
+                waiting.clear();
+                app.show(MainActivity.FILES);
+            });
+            if (here.isEmpty()) app.footer.addView(stop);
+            else app.footer.addView(ui.row(stop, ui.button("Upload " + (waiting.size() == 1 ? "here" : waiting.size() + " here"), true, () -> {
+                List<Uri> now = new ArrayList<>(waiting);
+                waiting.clear();
+                app.show(MainActivity.FILES);
+                upload(now);
+            })));
+        } else if (!carried.isEmpty()) {
+            View stop = ui.button("Cancel", false, () -> {
+                carried.clear();
+                app.show(MainActivity.FILES);
+            });
+            if (here.isEmpty()) app.footer.addView(stop);
+            else app.footer.addView(ui.row(stop, ui.button((copying ? "Copy " : "Move ")
+                    + (carried.size() == 1 ? "here" : carried.size() + " here"), true, () -> put(here))));
+        } else if (selecting && !here.isEmpty()) {
+            app.footer.addView(ui.row(
+                    ui.button("All", false, () -> {
+                        selected.addAll(paths(entries));
+                        footer(here);
+                        fill();
+                    }),
+                    ui.button("Move", false, () -> picked(p -> carry(p, false))),
+                    ui.button("Copy", false, () -> picked(p -> carry(p, true))),
+                    ui.button("Delete" + (selected.isEmpty() ? "" : " " + selected.size()), true,
+                            () -> picked(p -> delete(p, p.size() + " items")))));
+        }
+    }
+
+    private void picked(java.util.function.Consumer<List<String>> then) {
+        if (selected.isEmpty()) app.toast("Tap what you want first.");
+        else then.accept(new ArrayList<>(selected));
+    }
+
+    private void carry(List<String> what, boolean copy) {
+        waiting.clear();
+        carried.clear();
+        carried.addAll(what);
+        copying = copy;
+        selecting = false;
+        selected.clear();
+        app.show(MainActivity.FILES);
+    }
+
+    private void put(String into) {
+        List<JSONObject> asks = new ArrayList<>();
+        for (String path : carried) asks.add(ask(copying ? "copy" : "move", "path", path, "to", into));
+        String doing = copying ? "Copying" : "Moving";
+        carried.clear();
+        app.show(MainActivity.FILES);
+        change(asks, doing);
+    }
+
+    private void rename(Entry e) {
+        EditText name = app.field("New name", e.name, InputType.TYPE_CLASS_TEXT);
+        int dot = e.dir ? -1 : e.name.lastIndexOf('.');
+        name.setSelection(0, dot > 0 ? dot : e.name.length()); // typing replaces the name, not the type
+        app.ui.sheet("Rename", name, "Rename", () -> {
+            String typed = name.getText().toString().trim();
+            if (typed.equals(e.name)) return;
+            if (typed.isEmpty() || typed.contains("/") || typed.startsWith(".")) {
+                app.toast("A name cannot be empty, contain / or start with a dot.");
+                return;
+            }
+            change(java.util.Collections.singletonList(ask("rename", "path", e.path, "name", typed)), "Renaming");
+        });
+    }
+
+    private void delete(List<String> what, String name) {
+        app.ui.sheet("Delete " + name + "?",
+                app.ui.text("It moves to the Recycle bin on the same drive, where you can restore it.", 14, Ui.SOFT, false),
+                "Delete", () -> {
+                    List<JSONObject> asks = new ArrayList<>();
+                    for (String path : what) asks.add(ask("trash", "path", path));
+                    selecting = false;
+                    selected.clear();
+                    change(asks, "Deleting");
+                });
+    }
+
+    private static JSONObject ask(String action, String... pairs) {
+        try {
+            JSONObject o = new JSONObject().put("action", action);
+            for (int i = 0; i < pairs.length; i += 2) o.put(pairs[i], pairs[i + 1]);
+            return o;
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** One request at a time; a copy runs on the Pi, so it is followed until the Pi says it ended. */
+    private void change(List<JSONObject> asks, String doing) {
+        final Api to = app.api;
+        final MainActivity.Transfer shown = app.new Transfer(doing + (asks.size() > 1 ? " " + asks.size() + " items" : ""));
+        app.background(() -> {
+            String problem = null;
+            int failed = 0;
+            for (int i = 0; i < asks.size(); i++) {
+                try {
+                    to.post("/api/manage", asks.get(i));
+                    if (asks.get(i).getString("action").equals("copy")) follow(to, shown);
+                    else shown.at(i + 1, asks.size());
+                } catch (Exception e) {
+                    failed++;
+                    problem = MainActivity.reason(e);
+                    if (problem.startsWith("Not found")) problem = "Not found. If this always happens, update the Pi in Settings.";
+                }
+            }
+            shown.finish(problem == null ? "Done" : (asks.size() > 1 ? failed + " failed. " : "") + problem, null);
+            app.runOnUiThread(() -> {
+                seen.clear();
+                if (!app.isDestroyed() && app.api != null && app.tab == MainActivity.FILES) app.show(MainActivity.FILES);
+            });
+        });
+    }
+
+    private static void follow(Api api, MainActivity.Transfer shown) throws Exception {
+        for (int lost = 0; ; ) {
+            Thread.sleep(700);
+            try {
+                JSONObject job = api.get("/api/job");
+                lost = 0;
+                shown.at(job.optLong("done"), job.optLong("total"));
+                if (!job.optBoolean("running")) {
+                    if (!job.isNull("error")) throw new java.io.IOException(job.getString("error"));
+                    return;
+                }
+            } catch (java.net.SocketException | java.net.SocketTimeoutException away) {
+                if (++lost > 20) throw new java.io.IOException("Lost touch with the Pi; the copy may still be running");
+            }
+        }
+    }
+
+    // ---------------- recycle bin ----------------
+
+    private void showBin() {
+        Ui ui = app.ui;
+        app.subtitle("Recycle bin: files use space until emptied");
+        app.add(ui.button("Back to drives", false, () -> up()));
+        app.load(() -> app.api.get("/api/trash"), reply -> {
+            JSONArray found = reply.getJSONArray("entries");
+            if (found.length() == 0) {
+                app.add(ui.text("The Recycle bin is empty.", 14.5f, Ui.SOFT, false));
+                return;
+            }
+            long total = 0;
+            for (int i = 0; i < found.length(); i++) total += found.getJSONObject(i).optLong("size");
+            app.add(ui.button("Empty (" + size(total) + ")", false, () -> ui.sheet("Delete all of this for ever?",
+                    ui.text("This cannot be undone.", 14, Ui.WARN, false), "Delete for ever",
+                    () -> erase(ask("erase")))));
+            for (int i = 0; i < found.length(); i++) {
+                JSONObject o = found.getJSONObject(i);
+                String path = o.getString("path"), id = o.getString("id");
+                String name = path.substring(path.lastIndexOf('/') + 1);
+                LinearLayout line = ui.column();
+                line.setPadding(app.dp(14), app.dp(12), app.dp(14), app.dp(12));
+                line.setBackground(ui.pressable(Ui.SURFACE, 16));
+                line.addView(ui.text(name, 15.5f, Ui.INK, true));
+                line.addView(ui.text((o.getBoolean("dir") ? "Folder · " : "") + size(o.optLong("size")) + " · from "
+                        + path.substring(0, path.lastIndexOf('/')), 13, Ui.SOFT, false));
+                ui.tap(line, () -> ui.menu(name, new String[]{"Restore", "Delete for ever"}, new Runnable[]{
+                        () -> change(java.util.Collections.singletonList(ask("restore", "id", id)), "Restoring"),
+                        () -> ui.sheet("Delete " + name + " for ever?", ui.text("This cannot be undone.", 14, Ui.WARN, false),
+                                "Delete for ever", () -> erase(ask("erase", "id", id)))}));
+                app.add(line);
+            }
+        });
+    }
+
+    private void erase(JSONObject request) {
+        try {
+            request.put("confirm", true);
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        change(java.util.Collections.singletonList(request), "Deleting for ever");
+    }
+
     /** One level up; false if already at the top. */
     boolean up() {
+        if (bin) {
+            bin = false;
+            app.show(MainActivity.FILES);
+            return true;
+        }
+        if (selecting) {
+            select(false);
+            return true;
+        }
         if (folder.isEmpty()) return false;
         int cut = folder.lastIndexOf('/');
         folder = cut < 0 ? "" : folder.substring(0, cut);
@@ -429,23 +743,47 @@ final class FilesScreen {
         }
     }
 
-    void upload(Uri uri) {
-        String name = app.nameOf(uri), into = folder;
+    /** Files shared from another app, waiting for a folder to be chosen. */
+    void incoming(List<Uri> shared) {
+        bin = false;
+        selecting = false;
+        selected.clear();
+        carried.clear();
+        waiting.clear();
+        waiting.addAll(shared);
+        app.show(MainActivity.FILES);
+    }
+
+    /** Into the folder on show, one after another. A name already taken is skipped, never replaced. */
+    void upload(List<Uri> all) {
+        if (all.isEmpty() || folder.isEmpty()) return;
+        String into = folder;
         final Api to = app.api;
-        final MainActivity.Transfer shown = app.new Transfer("Uploading " + name);
+        final MainActivity.Transfer shown = app.new Transfer(all.size() == 1 ? "Uploading " + app.nameOf(all.get(0))
+                : "Uploading " + all.size() + " files");
         app.background(() -> {
-            try (AssetFileDescriptor file = app.getContentResolver().openAssetFileDescriptor(uri, "r");
-                 InputStream in = file.createInputStream()) {
-                long length = file.getLength();
-                if (length < 0) throw new java.io.IOException("This app does not say how large the file is. Save it to the phone first.");
-                to.send("PUT", "/api/file?path=" + Api.encode(into + "/" + name), in, length, sent -> shown.at(sent, length));
-                shown.finish("Uploaded " + name, null);
-                app.runOnUiThread(() -> {
-                    if (app.tab == MainActivity.FILES && folder.equals(into)) app.show(MainActivity.FILES);
-                });
-            } catch (Exception e) {
-                shown.finish(MainActivity.reason(e), null);
+            int sent = 0;
+            String problem = null;
+            for (int i = 0; i < all.size(); i++) {
+                String name = app.nameOf(all.get(i));
+                final int done = i;
+                try (AssetFileDescriptor file = app.getContentResolver().openAssetFileDescriptor(all.get(i), "r");
+                     InputStream in = file.createInputStream()) {
+                    long length = file.getLength() >= 0 ? file.getLength() : app.sizeOf(all.get(i)); // cloud galleries
+                    if (length < 0) throw new java.io.IOException("This app does not say how large the file is. Save it to the phone first.");
+                    to.send("PUT", "/api/file?path=" + Api.encode(into + "/" + name), in, length,
+                            n -> shown.at(done * 1000L + n * 1000 / Math.max(1, length), all.size() * 1000L));
+                    sent++;
+                } catch (Exception e) {
+                    problem = name + ": " + MainActivity.reason(e);
+                }
             }
+            shown.finish(problem == null ? "Uploaded " + (sent == 1 ? "1 file" : sent + " files")
+                    : sent + " of " + all.size() + " uploaded. " + problem, null);
+            app.runOnUiThread(() -> {
+                seen.remove(into);
+                if (!app.isDestroyed() && app.tab == MainActivity.FILES && folder.equals(into)) app.show(MainActivity.FILES);
+            });
         });
     }
 }
