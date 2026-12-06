@@ -174,7 +174,11 @@ def part_of(path, total):
 def upload_state(path, total):
     """How much of this upload is already here, and the checksum of that much."""
     part = part_of(path, total)[1]
-    if os.path.islink(part) or not os.path.isfile(part):
+    there = os.path.isfile(part) and not os.path.islink(part)
+    # said here, because a refusal in the middle of sending often never reaches the phone
+    if shutil.disk_usage(os.path.dirname(part)).free < total - (os.path.getsize(part) if there else 0):
+        raise OSError('not enough space')
+    if not there:
         return {'have': 0}
     sha, have = hashlib.sha1(), 0
     with open(part, 'rb') as f:

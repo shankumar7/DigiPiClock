@@ -37,8 +37,9 @@ public class MainActivity extends Activity {
     private static final int[] ICONS = {R.drawable.ic_home, R.drawable.ic_files, R.drawable.ic_control,
             R.drawable.ic_print, R.drawable.ic_settings};
 
-    private final ExecutorService worker = Executors.newFixedThreadPool(6);
-    private int moving = 0; // transfers under way: the screen stays on so the phone does not suspend them
+    private final ExecutorService worker = Executors.newFixedThreadPool(6); // what screens ask for
+    // transfers wait in their own line, so a long upload never makes a screen wait; they outlive a rebuilt activity
+    private static final ExecutorService mover = Executors.newFixedThreadPool(2);
     SharedPreferences prefs;
     Ui ui;
     Api api;
@@ -76,7 +77,9 @@ public class MainActivity extends Activity {
         build();
         Viewer.wipe(this);
         trimThumbnails();
-        if (!accept(getIntent())) show(prefs.getInt("start", HOME));
+        // a rebuilt screen, or one reopened from recents, must not repeat an old share
+        boolean again = state != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (again || !accept(getIntent())) show(prefs.getInt("start", HOME));
         settings.checkForUpdate(false);
     }
 
@@ -117,6 +120,8 @@ public class MainActivity extends Activity {
     private boolean accept(Intent intent) {
         if (intent == null) return false;
         if (Updater.INSTALL_STATUS.equals(intent.getAction())) {
+            String nonce = prefs.getString(Updater.NONCE, null);
+            if (nonce == null || !nonce.equals(intent.getStringExtra(Updater.NONCE))) return false;
             int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
@@ -368,8 +373,9 @@ public class MainActivity extends Activity {
                 ? "Cannot reach the Pi. Is Tailscale switched on?" : String.valueOf(e.getMessage());
     }
 
+    /** A transfer or a change to the drives. */
     void background(Runnable job) {
-        worker.execute(job);
+        mover.execute(job);
     }
 
     <T> void work(Job<T> job, Then<T> then, java.util.function.Consumer<String> failed) {
@@ -427,50 +433,112 @@ public class MainActivity extends Activity {
 
     // ---------------- transfers with progress ----------------
 
+    static final class Cancelled extends RuntimeException { }
+
     final class Transfer {
         private final LinearLayout box = ui.card();
-        private final TextView label;
+        private final TextView label, detail;
         private final ProgressBar progress = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
         private final String what;
-        private int last = -1;
+        private volatile boolean cancelled = false;
+        private boolean cancellable = false;
+        private long drawn = 0, since = 0, from = 0;
+        private double speed = 0;
 
         Transfer(String what) {
             this.what = what;
-            if (moving++ == 0) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (Keep.moving == 0) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            Keep.began(MainActivity.this);
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotifications", false)) {
+                prefs.edit().putBoolean("askedNotifications", true).apply();
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
+            }
             label = ui.text(what, 14, Ui.INK, true);
+            label.setMaxLines(3);
+            detail = ui.text("", 12.5f, Ui.SOFT, false);
             box.setBackground(ui.framed(Ui.RAISE, 16));
-            box.addView(label);
-            progress.setMax(100);
+            box.setPadding(dp(16), dp(12), dp(8), dp(12));
+            LinearLayout line = new LinearLayout(MainActivity.this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout words = ui.column();
+            words.addView(label);
+            words.addView(detail);
+            line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            box.addView(line);
+            progress.setMax(1000);
             progress.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
             progress.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.LINE));
-            box.addView(progress, new LinearLayout.LayoutParams(-1, dp(16)));
+            LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, dp(12));
+            under.rightMargin = dp(8);
+            box.addView(progress, under);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.setMargins(0, dp(4), 0, dp(4));
             transfers.addView(box, p);
             if (viewer != null) toast(what);
         }
 
-        /** Safe to call from the worker thread. */
-        void at(long done, long total) {
-            int percent = total > 0 ? (int) (done * 100 / total) : 0;
-            if (percent == last) return;
-            last = percent;
-            runOnUiThread(() -> {
-                progress.setProgress(percent); // animating each step makes the bar trail far behind
-                label.setText(what + "  " + percent + "%");
+        /** For a transfer of bytes: shows speed and time left, and can be stopped. */
+        Transfer cancellable() {
+            cancellable = true;
+            TextView stop = ui.text("Cancel", 14, Ui.ACCENT, true);
+            stop.setGravity(Gravity.CENTER);
+            stop.setBackground(ui.pressable(0, 12));
+            ui.tap(stop, () -> {
+                cancelled = true;
+                detail.setText("Stopping…");
+                stop.setVisibility(View.GONE);
             });
+            ((LinearLayout) label.getParent().getParent()).addView(stop, new LinearLayout.LayoutParams(dp(72), dp(48)));
+            return this;
+        }
+
+        /** Safe to call from the worker thread. Throws Cancelled once the user has stopped it. */
+        void at(long done, long total) {
+            if (cancelled) throw new Cancelled();
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - drawn < 250 && done < total) return;
+            drawn = now;
+            if (since == 0 || done < from) {
+                since = now;
+                from = done;
+            } else if (now - since >= 1000) {
+                double latest = (done - from) * 1000.0 / (now - since);
+                speed = speed == 0 ? latest : speed * .7 + latest * .3;
+                since = now;
+                from = done;
+            }
+            int part = total > 0 ? (int) Math.min(1000, done * 1000 / total) : 0;
+            String words = part / 10 + "%";
+            if (cancellable && total > 0) {
+                words += " · " + FilesScreen.size(done) + " of " + FilesScreen.size(total);
+                if (speed > 1000) words += " · " + FilesScreen.size((long) speed) + "/s · " + left((long) ((total - done) / speed));
+            }
+            final String shown = words;
+            runOnUiThread(() -> {
+                progress.setProgress(part); // animating each step makes the bar trail far behind
+                if (!cancelled) detail.setText(shown);
+            });
+        }
+
+        private String left(long seconds) {
+            return seconds < 60 ? seconds + " s left" : seconds < 3600 ? seconds / 60 + " min left"
+                    : seconds / 3600 + " h " + seconds / 60 % 60 + " min left";
         }
 
         void finish(String message, Runnable open) {
             runOnUiThread(() -> {
-                if (--moving == 0) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                Keep.ended();
+                if (Keep.moving == 0) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 if (isDestroyed()) return;
                 label.setText(message);
                 if (viewer != null) toast(message);
                 label.setTextColor(open == null ? Ui.INK : Ui.ACCENT);
                 progress.setVisibility(View.GONE);
+                detail.setVisibility(View.GONE);
+                View stop = ((LinearLayout) label.getParent().getParent()).getChildAt(1);
+                if (stop != null) stop.setVisibility(View.GONE);
                 if (open != null) ui.tap(box, open);
-                box.postDelayed(() -> transfers.removeView(box), open == null ? 3500 : 7000);
+                box.postDelayed(() -> transfers.removeView(box), open == null ? 4500 : 7000);
             });
         }
     }

@@ -3,6 +3,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- For installing updates of this app; Android asks the user before every install. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- So that a transfer carries on with the screen off or another app open, and says so in a notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Plain HTTP is used only inside the Tailscale tunnel, which encrypts it; the app accepts no other address. -->
     <application android:label="DigiPi" android:icon="@drawable/icon" android:theme="@style/App"
         android:allowBackup="false" android:usesCleartextTraffic="true">
@@ -34,5 +39,6 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity-alias>
+        <service android:name=".Keep" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

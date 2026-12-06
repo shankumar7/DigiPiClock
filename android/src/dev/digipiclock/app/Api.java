@@ -58,12 +58,22 @@ final class Api {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    /** The Pi understood and said no. */
+    static final class Refused extends IOException {
+        final int code;
+
+        Refused(String message, int code) {
+            super(message);
+            this.code = code;
+        }
+    }
+
     private static JSONObject answer(HttpURLConnection c) throws IOException {
         try {
             int code = c.getResponseCode();
             String text = read(code < 400 ? c.getInputStream() : c.getErrorStream());
             JSONObject json = new JSONObject(text);
-            if (code >= 400) throw new IOException(json.optString("error", "Error " + code));
+            if (code >= 400) throw new Refused(json.optString("error", "Error " + code), code);
             return json; // read to the end and not disconnected, so the next request reuses the connection
         } catch (org.json.JSONException e) {
             throw new IOException("Unexpected answer from the Pi");
@@ -97,6 +107,95 @@ final class Api {
             copy(source, out, progress);
         }
         return check(answer(c));
+    }
+
+    interface Source {
+        /** The file from its first byte, each time it is asked. */
+        InputStream open() throws IOException;
+    }
+
+    /**
+     * Sends a file to a drive. A dropped connection carries on from what the Pi already has, after checking that
+     * it is the start of this same file. `progress` is told the bytes the Pi has.
+     */
+    void upload(String path, Source source, long total, LongConsumer progress) throws IOException {
+        String where = "path=" + encode(path) + "&total=" + total;
+        long best = 0;
+        boolean allSent = false, fresh = false;
+        for (int failures = 0; ; ) {
+            try {
+                JSONObject state;
+                try {
+                    state = get("/api/upload?" + where);
+                } catch (Refused e) {
+                    if (e.code == 409 && allSent) return; // it arrived; only the answer was lost
+                    if (e.code != 404) throw e;
+                    try (InputStream in = source.open()) { // a Pi older than this app
+                        send("PUT", "/api/file?path=" + encode(path), in, total, progress);
+                    }
+                    return;
+                }
+                long have = fresh ? 0 : state.optLong("have");
+                if (have > total) have = 0;
+                try (InputStream in = source.open()) {
+                    if (have > 0 && !begins(in, have, state.optString("sha1"), progress)) {
+                        fresh = true; // a different file of this name and size was cut off earlier: start again
+                        continue;
+                    }
+                    final long offset = have;
+                    send("PUT", "/api/file?" + where + "&offset=" + offset, in, total - offset, n -> {
+                        if (progress != null) progress.accept(offset + n);
+                    });
+                }
+                return;
+            } catch (Refused e) {
+                if (e.code != 423 || ++failures > 10) throw e; // 423: the Pi is still reading the cut-off attempt
+            } catch (IOException dropped) {
+                JSONObject now = null;
+                try {
+                    now = get("/api/upload?" + where);
+                } catch (Refused e) {
+                    if (e.code == 409) allSent = true;
+                    else if (e.code != 404) throw e;
+                    else throw dropped;
+                } catch (IOException away) {
+                    // still unreachable
+                }
+                long have = now == null ? 0 : now.optLong("have");
+                if (have > best) {
+                    best = have;
+                    failures = 0;
+                }
+                if (++failures > 10) throw new IOException("It kept stopping. Send it again to carry on from here");
+            }
+            fresh = false;
+            if (progress != null) progress.accept(best); // lets a cancelled transfer stop here
+            try {
+                Thread.sleep(Math.min(15000, 500L << Math.min(failures, 5)));
+            } catch (InterruptedException e) {
+                throw new IOException("Stopped");
+            }
+        }
+    }
+
+    /** Reads the first `count` bytes and says whether their checksum is the given one. */
+    private static boolean begins(InputStream in, long count, String sha1, LongConsumer progress) throws IOException {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] block = new byte[1 << 17];
+            for (long left = count; left > 0; ) {
+                int n = in.read(block, 0, (int) Math.min(block.length, left));
+                if (n < 0) return false;
+                digest.update(block, 0, n);
+                left -= n;
+                if (progress != null) progress.accept(count - left);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) hex.append(String.format("%02x", b & 0xff));
+            return hex.toString().equals(sha1);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
     }
 
     /** Where a file can be streamed from, for the media player. The token goes in a header, never in the address. */

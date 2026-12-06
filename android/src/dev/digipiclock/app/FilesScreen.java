@@ -706,7 +706,7 @@ final class FilesScreen {
 
     void download(String path, String name, long bytes) {
         final Api from = app.api;
-        final MainActivity.Transfer shown = app.new Transfer("Downloading " + name);
+        final MainActivity.Transfer shown = app.new Transfer("Downloading " + name).cancellable();
         app.background(() -> {
             Uri target = null;
             try {
@@ -725,7 +725,7 @@ final class FilesScreen {
                 shown.finish("Saved " + name + ". Tap to open.", () -> open(saved, name));
             } catch (Exception e) {
                 if (target != null) app.getContentResolver().delete(target, null, null);
-                shown.finish("Download failed: " + MainActivity.reason(e), null);
+                shown.finish(e instanceof MainActivity.Cancelled ? "Download stopped" : "Download failed: " + MainActivity.reason(e), null);
             }
         });
     }
@@ -760,30 +760,54 @@ final class FilesScreen {
         String into = folder;
         final Api to = app.api;
         final MainActivity.Transfer shown = app.new Transfer(all.size() == 1 ? "Uploading " + app.nameOf(all.get(0))
-                : "Uploading " + all.size() + " files");
+                : "Uploading " + all.size() + " files").cancellable();
         app.background(() -> {
             int sent = 0;
             String problem = null;
-            for (int i = 0; i < all.size(); i++) {
-                String name = app.nameOf(all.get(i));
-                final int done = i;
-                try (AssetFileDescriptor file = app.getContentResolver().openAssetFileDescriptor(all.get(i), "r");
-                     InputStream in = file.createInputStream()) {
-                    long length = file.getLength() >= 0 ? file.getLength() : app.sizeOf(all.get(i)); // cloud galleries
-                    if (length < 0) throw new java.io.IOException("This app does not say how large the file is. Save it to the phone first.");
-                    to.send("PUT", "/api/file?path=" + Api.encode(into + "/" + name), in, length,
-                            n -> shown.at(done * 1000L + n * 1000 / Math.max(1, length), all.size() * 1000L));
-                    sent++;
-                } catch (Exception e) {
-                    problem = name + ": " + MainActivity.reason(e);
-                }
+            long[] sizes = new long[all.size()];
+            long everything = 0, before = 0;
+            for (int i = 0; i < sizes.length; i++) {
+                sizes[i] = lengthOf(all.get(i));
+                everything += Math.max(0, sizes[i]);
             }
-            shown.finish(problem == null ? "Uploaded " + (sent == 1 ? "1 file" : sent + " files")
-                    : sent + " of " + all.size() + " uploaded. " + problem, null);
+            try {
+                for (int i = 0; i < all.size(); i++) {
+                    Uri uri = all.get(i);
+                    String name = app.nameOf(uri);
+                    final long done = before, whole = everything;
+                    try {
+                        if (sizes[i] < 0) throw new java.io.IOException("This app does not say how large the file is. Save it to the phone first.");
+                        to.upload(into + "/" + name, () -> {
+                            InputStream in = app.getContentResolver().openInputStream(uri);
+                            if (in == null) throw new java.io.IOException("The file cannot be opened");
+                            return in;
+                        }, sizes[i], n -> shown.at(done + n, whole));
+                        sent++;
+                    } catch (MainActivity.Cancelled stopped) {
+                        throw stopped;
+                    } catch (Exception e) {
+                        problem = name + ": " + MainActivity.reason(e);
+                    }
+                    before += Math.max(0, sizes[i]);
+                }
+                shown.finish(problem == null ? "Uploaded " + (sent == 1 ? "1 file" : sent + " files")
+                        : sent + " of " + all.size() + " uploaded. " + problem, null);
+            } catch (MainActivity.Cancelled stopped) {
+                shown.finish("Stopped after " + sent + " of " + all.size() + ". Send again to carry on from here.", null);
+            }
             app.runOnUiThread(() -> {
                 seen.remove(into);
                 if (!app.isDestroyed() && app.tab == MainActivity.FILES && folder.equals(into)) app.show(MainActivity.FILES);
             });
         });
+    }
+
+    private long lengthOf(Uri uri) {
+        try (AssetFileDescriptor file = app.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            if (file != null && file.getLength() >= 0) return file.getLength();
+        } catch (Exception ignored) {
+            // cloud galleries: ask for the size instead
+        }
+        return app.sizeOf(uri);
     }
 }

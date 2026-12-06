@@ -27,6 +27,7 @@ import java.util.function.IntConsumer;
 final class Updater {
     static final String LATEST = "https://api.github.com/repos/shankumar7/DigiPiClock/releases/latest";
     static final String INSTALL_STATUS = "dev.digipiclock.app.INSTALL_STATUS";
+    static final String NONCE = "installNonce";
 
     static final class Release {
         final String version, notes, url, sha256;
@@ -108,6 +109,9 @@ final class Updater {
     static File download(Context context, Release release, IntConsumer percent) throws IOException {
         // named by version and size, so a part-download is only ever continued into the same release
         File target = new File(context.getCacheDir(), "update-" + release.version.replaceAll("[^0-9.]", "") + "-" + release.size + ".apk");
+        File[] kept = context.getCacheDir().listFiles();
+        if (kept != null) for (File old : kept)
+            if (old.getName().startsWith("update-") && old.getName().endsWith(".apk") && !old.equals(target)) old.delete();
         for (int tries = 0; target.length() < release.size; tries++) {
             if (tries == 5) throw new IOException("The download keeps stopping. Tap again to carry on");
             long have = target.length();
@@ -189,7 +193,10 @@ final class Updater {
                 for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
                 session.fsync(out);
             }
-            Intent back = new Intent(context, MainActivity.class).setAction(INSTALL_STATUS);
+            // the screen that receives this is open to other apps, so only an answer carrying this number is believed
+            String nonce = java.util.UUID.randomUUID().toString();
+            context.getSharedPreferences("digipi", Context.MODE_PRIVATE).edit().putString(NONCE, nonce).commit();
+            Intent back = new Intent(context, MainActivity.class).setAction(INSTALL_STATUS).putExtra(NONCE, nonce);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             session.commit(PendingIntent.getActivity(context, id, back, flags).getIntentSender());
         }
