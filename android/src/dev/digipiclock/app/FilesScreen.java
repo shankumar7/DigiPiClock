@@ -56,6 +56,9 @@ final class FilesScreen {
     private float fingerX, fingerY;
     private java.util.Set<String> before = new java.util.HashSet<>();
     private boolean bin = false; // looking at what was deleted
+    private String dupes; // the folder being searched for identical files, while that is on show
+    private JSONObject twins; // what the search found
+    private int twinsShown;
     private boolean selecting = false;
     private final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
     private final List<String> carried = new ArrayList<>(); // waiting to be moved or copied somewhere
@@ -105,6 +108,10 @@ final class FilesScreen {
             showBin();
             return;
         }
+        if (dupes != null) {
+            showDuplicates();
+            return;
+        }
         app.subtitle(!waiting.isEmpty() ? "Open the folder to upload into"
                 : !carried.isEmpty() ? "Open the folder it should go into"
                 : here.isEmpty() ? "Tap a file to view it" : "");
@@ -124,6 +131,8 @@ final class FilesScreen {
         }
         final Loader loader = waiting;
         if (here.isEmpty()) {
+            remembered("favourites", "Favourites");
+            remembered("recents", "Recent");
             LinearLayout more = app.add(ui.group());
             ui.into(more, ui.listRow(R.drawable.ic_bin, "Recycle bin", "Restore or remove deleted files", () -> {
                 bin = true;
@@ -136,6 +145,15 @@ final class FilesScreen {
             if (before == null || !before.toString().equals(reply.toString())) render(page, here, reply);
         }, why -> {
             if (loader != null) page.removeView(loader);
+            if (why.startsWith("Not found") && (kept("favourites", here) || kept("recents", here))) {
+                page.removeAllViews();
+                page.addView(app.ui.button("Remove from favourites and recent", false, () -> {
+                    keep("favourites", here, false, 0, false);
+                    keep("recents", here, false, 0, false);
+                    folder = "";
+                    app.show(MainActivity.FILES);
+                }));
+            }
             if (before != null) app.toast("Showing the last list. " + why);
             else page.addView(app.ui.text(why, 14.5f, Ui.WARN, false));
         });
@@ -149,6 +167,9 @@ final class FilesScreen {
 
     void forget() {
         bin = false;
+        dupes = null;
+        twins = null;
+        app.prefs.edit().remove("favourites").remove("recents").apply();
         selecting = false;
         selected.clear();
         carried.clear();
@@ -289,7 +310,10 @@ final class FilesScreen {
         line.addView(viewSwitch);
         line.addView(tool(R.drawable.ic_upload, "Upload", Ui.ACCENT, () -> app.pick(MainActivity.PICK_UPLOAD)));
         line.addView(tool(R.drawable.ic_more, "More", Ui.INK, () -> app.ui.menu("This folder",
-                new String[]{"New folder", "Select", "Refresh"}, new Runnable[]{this::newFolder, () -> select(true), this::refresh})));
+                new String[]{"New folder", "Select", kept("favourites", folder) ? "Remove from favourites" : "Add to favourites",
+                        "Find duplicates here", "Refresh"}, new Runnable[]{this::newFolder, () -> select(true),
+                        () -> keep("favourites", folder, true, 0, !kept("favourites", folder)),
+                        () -> findDuplicates(folder), this::refresh})));
         app.tools.addView(line);
         showSwitch();
         if (searching) {
@@ -590,6 +614,7 @@ final class FilesScreen {
                 toggle(e);
                 return;
             }
+            if (!folder.isEmpty()) keep("recents", e.path, e.dir, e.size, true);
             if (e.dir) {
                 folder = e.path;
                 app.show(MainActivity.FILES);
@@ -726,6 +751,13 @@ final class FilesScreen {
         does.add(() -> delete(one, e.name));
         labels.add("Details");
         does.add(() -> details(one));
+        star(e, labels, does);
+        labels.add("Compress to zip");
+        does.add(() -> zip(java.util.Collections.singletonList(e)));
+        if (!e.dir && Kind.extension(e.name).equals("zip")) {
+            labels.add("Extract here");
+            does.add(() -> unzip(e));
+        }
         labels.add("Select several");
         does.add(() -> {
             selected.add(e.path);
@@ -805,6 +837,16 @@ final class FilesScreen {
                 labels.add("Name by what is in it");
                 does.add(() -> suggest(filePaths, true));
             }
+        }
+        labels.add("Compress to zip");
+        does.add(() -> zip(of));
+        if (of.size() == 1) {
+            Entry only = of.get(0);
+            if (!only.dir && Kind.extension(only.name).equals("zip")) {
+                labels.add("Extract here");
+                does.add(() -> unzip(only));
+            }
+            star(only, labels, does);
         }
         labels.add("Details");
         does.add(() -> details(paths));
@@ -995,7 +1037,8 @@ final class FilesScreen {
             for (int i = 0; i < asks.size(); i++) {
                 try {
                     to.post("/api/manage", asks.get(i));
-                    if (asks.get(i).getString("action").equals("copy")) follow(to, shown);
+                    String action = asks.get(i).getString("action");
+                    if (action.equals("copy") || action.equals("zip") || action.equals("unzip")) follow(to, shown);
                     else shown.at(i + 1, asks.size());
                 } catch (Exception e) {
                     failed++;
@@ -1026,6 +1069,252 @@ final class FilesScreen {
                 if (++lost > 20) throw new java.io.IOException("Lost touch with the Pi; the copy may still be running");
             }
         }
+    }
+
+    // ---------------- favourites and recent ----------------
+
+    private JSONArray list(String key) {
+        try {
+            return new JSONArray(app.prefs.getString(key, "[]"));
+        } catch (org.json.JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    private boolean kept(String key, String path) {
+        JSONArray all = list(key);
+        for (int i = 0; i < all.length(); i++) {
+            if (all.optJSONObject(i) != null && path.equals(all.optJSONObject(i).optString("path"))) return true;
+        }
+        return false;
+    }
+
+    /** Puts path at the top of a list, or takes it out. */
+    private void keep(String key, String path, boolean dir, long size, boolean in) {
+        try {
+            JSONArray all = list(key), now = new JSONArray();
+            if (in) now.put(new JSONObject().put("path", path).put("dir", dir).put("size", size));
+            int most = key.equals("recents") ? 20 : 50;
+            for (int i = 0; i < all.length() && now.length() < most; i++) {
+                if (!path.equals(all.getJSONObject(i).optString("path"))) now.put(all.getJSONObject(i));
+            }
+            app.prefs.edit().putString(key, now.toString()).apply();
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void star(Entry e, List<String> labels, List<Runnable> does) {
+        boolean on = kept("favourites", e.path);
+        labels.add(on ? "Remove from favourites" : "Add to favourites");
+        does.add(() -> keep("favourites", e.path, e.dir, e.size, !on));
+    }
+
+    /** Favourites and recent on the first page: tap to open, hold to take off the list. */
+    private void remembered(String key, String title) {
+        JSONArray all = list(key);
+        int most = key.equals("recents") ? 6 : all.length();
+        if (all.length() == 0) return;
+        Ui ui = app.ui;
+        app.add(ui.label(title));
+        LinearLayout rows = app.add(ui.group());
+        for (int i = 0; i < Math.min(most, all.length()); i++) {
+            JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            String path = o.optString("path");
+            boolean dir = o.optBoolean("dir");
+            long size = o.optLong("size");
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            LinearLayout line = ui.listRow(dir ? R.drawable.ic_folder : R.drawable.ic_file, name,
+                    path.substring(0, Math.max(0, path.lastIndexOf('/'))), () -> {
+                        if (dir) {
+                            folder = path;
+                            app.show(MainActivity.FILES);
+                        } else {
+                            app.openViewer(new ArrayList<>(java.util.Collections.singletonList(new Viewer.Item(path, name, size))), 0);
+                        }
+                    });
+            line.setOnLongClickListener(v -> {
+                ui.menu(name, new String[]{"Show in its folder", "Remove from " + title.toLowerCase(Locale.ROOT)}, new Runnable[]{() -> {
+                    folder = path.substring(0, Math.max(0, path.lastIndexOf('/')));
+                    app.show(MainActivity.FILES);
+                }, () -> {
+                    keep(key, path, dir, size, false);
+                    app.show(MainActivity.FILES);
+                }});
+                return true;
+            });
+            ui.into(rows, line);
+        }
+    }
+
+    // ---------------- zip ----------------
+
+    private void zip(List<Entry> of) {
+        String into = folder;
+        Entry first = of.get(0);
+        int dot = first.dir ? -1 : first.name.lastIndexOf('.');
+        String guess = of.size() > 1 ? into.substring(into.lastIndexOf('/') + 1) : dot > 0 ? first.name.substring(0, dot) : first.name;
+        JSONArray names = new JSONArray();
+        for (Entry e : of) names.put(e.name);
+        EditText name = app.field("Name of the zip", guess, InputType.TYPE_CLASS_TEXT);
+        app.ui.sheet("Compress to zip", name, "Compress", () -> {
+            String typed = name.getText().toString().trim();
+            if (typed.isEmpty() || typed.contains("/") || typed.startsWith(".")) {
+                app.toast("A name cannot be empty, contain / or start with a dot.");
+                return;
+            }
+            try {
+                change(java.util.Collections.singletonList(ask("zip", "folder", into, "name", typed).put("names", names)), "Compressing");
+            } catch (org.json.JSONException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    private void unzip(Entry e) {
+        change(java.util.Collections.singletonList(ask("unzip", "path", e.path)), "Extracting " + e.name);
+    }
+
+    // ---------------- duplicates ----------------
+
+    private void findDuplicates(String where) {
+        final Api to = app.api;
+        app.work(() -> to.post("/api/manage", ask("duplicates", "path", where)), r -> {
+            dupes = where;
+            twins = null;
+            selected.clear();
+            selecting = false;
+            app.show(MainActivity.FILES);
+        }, why -> app.toast(why.startsWith("Not found") || why.startsWith("That request") ? "Update the Pi in Settings, then try again." : why));
+    }
+
+    private void showDuplicates() {
+        Ui ui = app.ui;
+        app.subtitle("Identical files in " + dupes);
+        app.add(ui.button("Back to the folder", false, this::up));
+        LinearLayout page = app.add(ui.column());
+        if (twins != null) {
+            drawDuplicates(page);
+            return;
+        }
+        TextView progress = ui.text("Looking…", 14.5f, Ui.SOFT, false);
+        ui.gap(page, progress, 12);
+        final boolean[] asking = {false};
+        Runnable poll = () -> {
+            if (asking[0] || twins != null || dupes == null) return;
+            asking[0] = true;
+            app.work(() -> app.api.get("/api/duplicates"), found -> {
+                asking[0] = false;
+                if (found.optBoolean("running")) {
+                    long total = found.optLong("total");
+                    progress.setText(total == 0 ? "Comparing sizes…"
+                            : "Comparing contents… " + found.optLong("done") * 100 / total + "% of " + size(total));
+                } else if (!found.isNull("error") || !found.has("groups")) {
+                    progress.setText(found.optString("error", "The search did not finish. Try it again."));
+                } else if (found.optString("path").equals(dupes) && twins == null) {
+                    twins = found;
+                    twinsShown = 30;
+                    page.removeAllViews();
+                    drawDuplicates(page);
+                }
+            }, why -> {
+                asking[0] = false;
+                progress.setText(why);
+            });
+        };
+        poll.run();
+        app.every(1500, poll);
+    }
+
+    private void drawDuplicates(LinearLayout page) {
+        Ui ui = app.ui;
+        page.removeAllViews();
+        app.footer.removeAllViews();
+        JSONArray groups = twins.optJSONArray("groups");
+        if (groups.length() == 0) {
+            ui.gap(page, ui.text("No identical files here.", 14.5f, Ui.SOFT, false), 12);
+            return;
+        }
+        ui.gap(page, ui.text(size(twins.optLong("waste")) + " is taken by extra copies. Tap the ones to delete; one of each stays."
+                + (twins.optInt("unread") > 0 ? " " + counted(twins.optInt("unread"), "file") + " could not be read." : ""),
+                13.5f, Ui.SOFT, false), 12);
+        ui.gap(page, ui.button("Select all extra copies", false, () -> {
+            selected.clear();
+            for (int g = 0; g < groups.length(); g++) {
+                JSONArray paths = groups.optJSONObject(g).optJSONArray("paths");
+                for (int i = 1; i < paths.length(); i++) selected.add(dupes + "/" + paths.optString(i));
+            }
+            drawDuplicates(page);
+        }), 10);
+        long freed = 0;
+        for (int g = 0; g < groups.length(); g++) {
+            JSONObject group = groups.optJSONObject(g);
+            JSONArray paths = group.optJSONArray("paths");
+            for (int i = 0; i < paths.length(); i++) {
+                if (selected.contains(dupes + "/" + paths.optString(i))) freed += group.optLong("size");
+            }
+            if (g >= twinsShown) continue;
+            ui.gap(page, ui.text(paths.length() + " copies · " + size(group.optLong("size")) + " each", 13, Ui.ACCENT, true), 16);
+            LinearLayout rows = ui.group();
+            ui.gap(page, rows, 6);
+            for (int i = 0; i < paths.length(); i++) {
+                String relative = paths.optString(i), path = dupes + "/" + relative;
+                boolean on = selected.contains(path);
+                TextView line = ui.text((on ? "Delete · " : "Keep · ") + relative, 14, on ? Ui.WARN : Ui.INK, false);
+                line.setPadding(app.dp(14), app.dp(14), app.dp(14), app.dp(14));
+                line.setBackground(ui.pressable(on ? 0xFF3D3522 : 0, 0));
+                ui.tap(line, () -> {
+                    if (!selected.remove(path)) {
+                        int left = 0;
+                        for (int j = 0; j < paths.length(); j++) if (!selected.contains(dupes + "/" + paths.optString(j))) left++;
+                        if (left <= 1) {
+                            app.toast("One copy has to stay.");
+                            return;
+                        }
+                        selected.add(path);
+                    }
+                    drawDuplicates(page);
+                });
+                ui.into(rows, line);
+            }
+        }
+        if (groups.length() > twinsShown) {
+            ui.gap(page, ui.button("Show more (" + (groups.length() - twinsShown) + " left)", false, () -> {
+                twinsShown += 30;
+                drawDuplicates(page);
+            }), 12);
+        }
+        if (twins.optInt("more") > 0) ui.gap(page, ui.text("Only the largest 200 sets are listed. Delete some and search again.", 13, Ui.SOFT, false), 10);
+        if (selected.isEmpty()) return;
+        long bytes = freed;
+        app.footer.addView(ui.button("Delete " + counted(selected.size(), "copy").replace("copys", "copies") + " (" + size(bytes) + ")", true,
+                () -> ui.sheet("Delete the selected copies?", ui.text("They move to the Recycle bin on the same drive. "
+                        + "The space is freed when you empty it.", 14, Ui.SOFT, false), "Delete", this::deleteCopies)));
+    }
+
+    private void deleteCopies() {
+        List<JSONObject> asks = new ArrayList<>();
+        for (String path : selected) asks.add(ask("trash", "path", path));
+        JSONArray groups = twins.optJSONArray("groups"), remaining = new JSONArray();
+        long waste = 0;
+        try {
+            for (int g = 0; g < groups.length(); g++) {
+                JSONObject group = groups.getJSONObject(g);
+                JSONArray paths = group.getJSONArray("paths"), left = new JSONArray();
+                for (int i = 0; i < paths.length(); i++) {
+                    if (!selected.contains(dupes + "/" + paths.getString(i))) left.put(paths.getString(i));
+                }
+                if (left.length() < 2) continue;
+                remaining.put(new JSONObject().put("size", group.getLong("size")).put("paths", left));
+                waste += group.getLong("size") * (left.length() - 1);
+            }
+            twins.put("groups", remaining).put("waste", waste);
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        selected.clear();
+        change(asks, "Deleting");
     }
 
     // ---------------- recycle bin ----------------
@@ -1077,6 +1366,13 @@ final class FilesScreen {
 
     /** One level up; false if already at the top. */
     boolean up() {
+        if (dupes != null) {
+            dupes = null;
+            twins = null;
+            selected.clear();
+            app.show(MainActivity.FILES);
+            return true;
+        }
         if (bin) {
             bin = false;
             app.show(MainActivity.FILES);

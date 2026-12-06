@@ -25,6 +25,7 @@ public class Keep extends Service {
     private Notification.Builder note;
     private static Object followed; // the one transfer the notification shows, so two do not take turns
     private static long posted = 0;
+    private static Runnable stopFollowed; // null when what is shown cannot be stopped
 
     static void began(Context context) {
         if (moving++ > 0) return;
@@ -36,7 +37,10 @@ public class Keep extends Service {
     }
 
     static void ended(Object transfer) {
-        if (followed == transfer) followed = null;
+        if (followed == transfer) {
+            followed = null;
+            stopFollowed = null;
+        }
         if (--moving == 0) {
             if (running != null) running.stopSelf();
         } else if (followed == null && running != null) {
@@ -45,13 +49,18 @@ public class Keep extends Service {
     }
 
     /** Android ignores an app that updates more than a few times a second, so once a second. */
-    static void progress(Object transfer, String what, String words, int permille) {
+    static void progress(Object transfer, String what, String words, int permille, Runnable stop) {
         if (running == null || moving == 0) return;
         if (followed == null) followed = transfer;
         long now = SystemClock.elapsedRealtime();
         if (followed != transfer || now - posted < 1000 && permille < 1000) return;
         posted = now;
+        stopFollowed = stop;
         running.say(what, words, 1000, permille);
+    }
+
+    static void cancel() {
+        if (stopFollowed != null) stopFollowed.run();
     }
 
     private static int finished = 1;
@@ -77,6 +86,12 @@ public class Keep extends Service {
 
     private void say(String title, String words, int max, int done) {
         note.setContentTitle(title).setContentText(words).setProgress(max, done, false);
+        if (stopFollowed == null) {
+            note.setActions();
+        } else {
+            note.setActions(new Notification.Action.Builder(null, "Cancel", PendingIntent.getBroadcast(this, 0,
+                    new Intent(this, Stop.class), PendingIntent.FLAG_IMMUTABLE)).build());
+        }
         getSystemService(NotificationManager.class).notify(1, note.build());
     }
 
@@ -94,6 +109,7 @@ public class Keep extends Service {
                 .setOngoing(true);
         if (Build.VERSION.SDK_INT >= 31) note.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         followed = null;
+        stopFollowed = null;
         startForeground(1, note.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         if (awake == null) {
             awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "digipi:transfer");

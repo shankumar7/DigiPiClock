@@ -244,6 +244,13 @@ A small native app for your phone, from anywhere:
 - **Selecting:** tap opens; hold an item to select, and keep your finger down and drag to select a run of them.
   Then move, copy (also between drives), delete, rename one, share, save to the phone, see details or get name
   suggestions.
+- **Favourites and recent:** star a folder or file; it and what you opened last are listed on the first Files page.
+  The lists are kept on the phone.
+- **Zip:** compress a selection into a `.zip`, or **Extract here** into a new folder. The Pi does the work. It
+  refuses unsafe, password-protected or too-large archives and never overwrites. Other formats are not supported.
+- **Find duplicates:** lists files with identical contents in the folder or drive you start from, largest waste
+  first. You choose which copies go to the Recycle bin, and one of each always stays. It only compares within
+  what you chose, so a backup on your other drive is not counted. Similar but not identical photos are not found.
 - **Share from the Pi:** send files to WhatsApp, mail or any app. They are fetched to the app's private cache
   first, only the app you choose can read them, and copies older than a day are removed when DigiPi next starts.
 - **Suggested names (optional):** after an upload, or from a file's menu, the Pi suggests a better name; you
@@ -254,6 +261,7 @@ A small native app for your phone, from anywhere:
   with `python3 ~/DigiPiClock/namer.py key`. To pick other models, put `{"models": ["..."]}` in
   `~/.config/digipi/namer.json`. Documents need `poppler-utils` for PDFs; scanned pages have no text to read.
 - **Progress in notifications:** transfers show their percentage and speed, and say when they have finished.
+  Uploads and downloads can be cancelled there.
 - **Recycle bin:** deleting moves a file to `.digipi-trash` on the same drive, where it still uses space
   until you restore it or empty the bin. Moving works within one drive; between drives, copy and then delete.
 - **Share to the Pi:** choose **Upload to DigiPi** in the share menu of your gallery or any app, open a folder
@@ -455,6 +463,7 @@ if the phone is on a guest or isolated network.
 | `kiosk.sh` | Opens Chromium full screen |
 | `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
 | `namer.py` | Suggests file names for the app |
+| `nastools.py` | Zip files and the search for duplicates |
 | `updater.py` | Updates the Pi from this repository when the app asks |
 | `setup/` | Install scripts and `nas.conf.example` |
 

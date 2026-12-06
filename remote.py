@@ -14,6 +14,7 @@ import desk_monitor
 import display
 import home
 import namer
+import nastools
 import printing
 import updater
 import tv
@@ -301,7 +302,7 @@ def copy_into(path, to, background=True):
         raise OSError('not enough space')
     with _changing:
         if job['running']:
-            raise OSError('another copy is still running')
+            raise OSError('the Pi is still busy copying or compressing')
         job.clear()
         job.update(running=True, name=name, to=to, done=0, total=total, error=None)
 
@@ -331,6 +332,95 @@ def copy_into(path, to, background=True):
             if part:
                 shutil.rmtree(part, ignore_errors=True)  # our own half-made copy only
             job['running'] = False
+
+    if background:
+        threading.Thread(target=work, daemon=True).start()
+    else:
+        work()
+
+
+def start_job(name, to, folder, make, background):
+    """One long change at a time: make(temporary folder) builds something, which then appears under `name` in folder."""
+    with _changing:
+        if job['running']:
+            raise OSError('the Pi is still busy copying or compressing')
+        job.clear()
+        job.update(running=True, name=name, to=to, done=0, total=0, error=None)
+
+    def work():
+        part = None
+        try:
+            part = tempfile.mkdtemp(prefix='.copy-', dir=folder)
+            made = make(part)
+            with _changing:
+                os.rename(made, vacant(folder, name))
+        except (OSError, ValueError) as e:
+            job['error'] = getattr(e, 'strerror', None) or str(e) or 'it failed'
+        finally:
+            if part:
+                shutil.rmtree(part, ignore_errors=True)  # our own half-made work only
+            job['running'] = False
+
+    if background:
+        threading.Thread(target=work, daemon=True).start()
+    else:
+        work()
+
+
+def compress(folder, names, name, background=True):
+    """folder/name.zip from some of what is in folder."""
+    where = folder_at(folder)
+    if not isinstance(names, list) or not names or not isinstance(name, str):
+        raise ValueError(names)
+    for n in names:
+        if not isinstance(n, str) or '/' in n:
+            raise ValueError(n)
+    sources = [entry(folder + '/' + n) for n in names]
+    name = name if name.lower().endswith('.zip') else name + '.zip'
+    vacant(where, name)
+
+    def make(part):
+        made = os.path.join(part, name)
+        nastools.pack(sources, made, job)
+        return made
+    start_job(name, folder, where, make, background)
+
+
+def extract(path, background=True):
+    """A zip into a new folder beside it, named after it. Never into a folder that already exists."""
+    full = entry(path)
+    if os.path.islink(full) or not os.path.isfile(full) or not full.lower().endswith('.zip'):
+        raise ValueError(path)
+    where = os.path.dirname(full)
+    name = os.path.basename(full)[:-4].strip().lstrip('.') or 'Unzipped'
+    vacant(where, name)
+
+    def make(part):
+        made = os.path.join(part, name)
+        os.mkdir(made)
+        nastools.unpack(full, made, job)
+        return made
+    start_job(name, path.rsplit('/', 1)[0], where, make, background)
+
+
+scan = {'running': False}  # looking for identical files only reads, so it does not hold up copies
+
+
+def find_duplicates(path, background=True):
+    where = folder_at(path)
+    with _changing:
+        if scan['running']:
+            raise OSError('a search for duplicates is already running')
+        scan.clear()
+        scan.update(running=True, path=path, done=0, total=0, error=None)
+
+    def work():
+        try:
+            nastools.duplicates(where, scan)
+        except OSError as e:
+            scan['error'] = e.strerror or str(e)
+        finally:
+            scan['running'] = False
 
     if background:
         threading.Thread(target=work, daemon=True).start()
@@ -425,6 +515,12 @@ def manage(data):
         move(data['path'], data['to'])
     elif action == 'copy':
         copy_into(data['path'], data['to'])
+    elif action == 'zip':
+        compress(data['folder'], data['names'], data['name'])
+    elif action == 'unzip':
+        extract(data['path'])
+    elif action == 'duplicates':
+        find_duplicates(data['path'])
     elif action == 'trash':
         trash(data['path'])
     elif action == 'restore':
@@ -516,9 +612,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError
         return n
 
-    def json_body(self):
+    def json_body(self, limit=4000):
         n = self.length()
-        if not 0 < n <= 4000:
+        if not 0 < n <= limit:
             raise ValueError
         data = json.loads(self.rfile.read(n))
         if not isinstance(data, dict):
@@ -595,6 +691,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(display.apply())
         if path == '/api/trash':
             return self.reply({'entries': trashed()})
+        if path == '/api/duplicates':
+            return self.reply(dict(scan))
         if path == '/api/job':
             return self.reply(dict(job))
         if path == '/api/files':
@@ -621,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'token': token})
         if path == '/api/print':
             return self.reply(printing.submit(query, self.rfile, self.length(), copy))
-        data = self.json_body()
+        data = self.json_body(100_000 if path == '/api/manage' else 4000)  # zipping many files names them all
         if path in ('/api/fan', '/api/tv', '/api/desk'):
             return self.reply({'error': {'/api/fan': home, '/api/tv': tv, '/api/desk': desk_monitor}[path].send(data)})
         if path == '/api/print/cancel':
@@ -852,6 +950,20 @@ def selftest():
                 with open(os.path.join(share, TRASH, box, 'info.json'), 'w') as f:
                     f.write(note)
             assert [e['path'] for e in trashed()] == ['usb1/big.bin']
+            os.mkdir(os.path.join(share, 'pack'))
+            for n in ('one', 'two'):
+                with open(os.path.join(share, 'pack', n), 'w') as f:
+                    f.write('twin')
+            find_duplicates('usb1/pack', background=False)
+            assert scan['groups'] == [{'size': 4, 'paths': ['one', 'two']}] and b'twin' not in call('/api/duplicates', good)[1]
+            assert call('/api/duplicates')[0] == 401
+            compress('usb1/pack', ['one', 'two'], 'both', background=False)
+            assert job['error'] is None and os.path.isfile(os.path.join(share, 'pack', 'both.zip'))
+            extract('usb1/pack/both.zip', background=False)
+            assert job['error'] is None and sorted(os.listdir(os.path.join(share, 'pack', 'both'))) == ['one', 'two']
+            assert ask(action='unzip', path='usb1/pack/both.zip') == 409
+            assert ask(action='zip', folder='usb1/pack', names=['../x'], name='n') == 400
+            assert sorted(os.listdir(os.path.join(share, 'pack'))) == ['both', 'both.zip', 'one', 'two']
             server.shutdown()
         finally:
             os.path.ismount, shares = real_mounted, real_shares

@@ -458,6 +458,7 @@ public class MainActivity extends Activity {
         private final String what;
         private volatile boolean cancelled = false;
         private boolean cancellable = false;
+        private TextView stopButton;
         private long drawn = 0, since = 0, from = 0;
         private double speed = 0;
 
@@ -500,13 +501,16 @@ public class MainActivity extends Activity {
             TextView stop = ui.text("Cancel", 14, Ui.ACCENT, true);
             stop.setGravity(Gravity.CENTER);
             stop.setBackground(ui.pressable(0, 12));
-            ui.tap(stop, () -> {
-                cancelled = true;
-                detail.setText("Stopping…");
-                stop.setVisibility(View.GONE);
-            });
+            stopButton = stop;
+            ui.tap(stop, this::stop);
             ((LinearLayout) label.getParent().getParent()).addView(stop, new LinearLayout.LayoutParams(dp(72), dp(48)));
             return this;
+        }
+
+        private void stop() {
+            cancelled = true;
+            detail.setText("Stopping…");
+            if (stopButton != null) stopButton.setVisibility(View.GONE);
         }
 
         /** Safe to call from the worker thread. Throws Cancelled once the user has stopped it. */
@@ -535,7 +539,7 @@ public class MainActivity extends Activity {
                 progress.setProgress(part); // animating each step makes the bar trail far behind
                 if (!cancelled) {
                     detail.setText(shown);
-                    Keep.progress(this, what, shown, part);
+                    Keep.progress(this, what, shown, part, cancellable ? this::stop : null);
                 }
             });
         }
