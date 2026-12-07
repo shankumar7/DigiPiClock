@@ -232,6 +232,32 @@ Then add `ipp://<pi-address>:631/printers/DigiPi` on the device. Run it again if
 NAS, because the NAS installer rewrites the firewall. **Never forward port 631 on your router.**
 Anyone on your local network or tailnet can print.
 
+## Ad blocking for your home network (optional)
+
+[Pi-hole](https://pi-hole.net) on the same Pi blocks many ads and trackers for devices on your Wi-Fi. It does
+not remove YouTube ads.
+
+1. In your router, reserve the Pi's address so it never changes.
+2. Install Pi-hole with its own installer, then open it to your network only:
+
+```bash
+wget -O ~/pihole-install.sh https://install.pi-hole.net
+```
+
+```bash
+sudo bash ~/pihole-install.sh
+```
+
+```bash
+sudo bash ~/DigiPiClock/setup/allow-adblock.sh
+```
+
+3. In your router's DHCP settings, set the DNS server to the Pi's address, with no second server (devices would
+   use it to get around the blocking). Reconnect your devices to Wi-Fi.
+
+The admin page is `http://<pi-address>/admin`. If the Pi is off, devices cannot look up sites until you set the
+router's DNS back.
+
 ## Android app (optional)
 
 A small native app for your phone, from anywhere:
