@@ -379,7 +379,7 @@ def selftest():
             made.append(command)
             c = command[0]
             if c == 'lpstat':
-                out = 'DigiPi\nPi_Study\nSunny675\n' if command[1] == '-e' else 'device for DigiPi: ipp://a.local:631/ipp/print\n'
+                out = 'DigiPi\nPi_Study\nOther_Queue\n' if command[1] == '-e' else 'device for DigiPi: ipp://a.local:631/ipp/print\n'
             elif c == 'driverless':
                 out = 'ipps://Other._ipps._tcp.local/\nipp://a.local/ipp/print\nipp://bad;rm/x\n'
             elif c == 'ipptool':
@@ -390,7 +390,7 @@ def selftest():
 
         run = second
         assert queues() == ['DigiPi', 'Pi_Study'] and pick('Pi_Study') == 'Pi_Study' and pick(None) == 'DigiPi'
-        for bad in ('Sunny675', 'Pi_Gone', '-a', 'Pi_x y'):
+        for bad in ('Other_Queue', 'Pi_Gone', '-a', 'Pi_x y'):
             try:
                 pick(bad)
                 raise AssertionError(bad)

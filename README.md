@@ -69,6 +69,7 @@ Captured in an Android emulator with sample data. [Download the app](https://git
 | **Cast** (optional) | Play a video from the NAS or your phone on the Pi's screen, or mirror your phone's screen | VLC and ffmpeg on the Pi, and Tailscale on the phone |
 | **LeetCode reminder** (optional) | A full-screen reminder on the clock and a notification on your phone every 2 hours from 9:00 to 22:00, until a new solution is pushed to your GitHub repo | A read-only GitHub token |
 | **Remote access** (optional) | Reach your files away from home | A Tailscale account |
+| **Ad blocking** (optional) | Fewer ads and trackers for every device on your Wi-Fi | Pi-hole, and a router that lets you set DNS |
 | **Tasks** (optional) | Google Tasks you can tick off, and the next 7 days of Calendar | A Google Cloud OAuth client |
 | **Fan** (optional) | Power, speed 1 to 6, sleep mode, on your own network | An Atomberg smart fan |
 | **TV** (optional) | Remote, volume, apps | A Google TV or Android TV |
@@ -234,11 +235,12 @@ Anyone on your local network or tailnet can print.
 
 ## Ad blocking for your home network (optional)
 
-[Pi-hole](https://pi-hole.net) on the same Pi blocks many ads and trackers for devices on your Wi-Fi. It does
-not remove YouTube ads.
+[Pi-hole](https://pi-hole.net) on the same Pi blocks many ads and trackers for every device on your Wi-Fi. It does
+not remove YouTube ads, or ads served from the same address as a site's own content. It does nothing on mobile data.
 
-1. In your router, reserve the Pi's address so it never changes.
-2. Install Pi-hole with its own installer, then open it to your network only:
+1. **Fix the Pi's address.** In your router, reserve it for the Pi (often under DHCP, "static lease" or "MAC-based
+   assignment"). `cat /sys/class/net/eth0/address` on the Pi shows its hardware address (`wlan0` on Wi-Fi).
+2. **Install Pi-hole** with its own installer. Choose the interface the Pi uses and the default block list:
 
 ```bash
 wget -O ~/pihole-install.sh https://install.pi-hole.net
@@ -248,15 +250,47 @@ wget -O ~/pihole-install.sh https://install.pi-hole.net
 sudo bash ~/pihole-install.sh
 ```
 
+3. **Open it to your own network only.** The NAS firewall blocks it until you do. This allows DNS and the admin
+   page from your local network and Tailscale, and nothing from outside:
+
 ```bash
 sudo bash ~/DigiPiClock/setup/allow-adblock.sh
 ```
 
-3. In your router's DHCP settings, set the DNS server to the Pi's address, with no second server (devices would
-   use it to get around the blocking). Reconnect your devices to Wi-Fi.
+4. **Set an admin password** if you did not note the one the installer showed:
 
-The admin page is `http://<pi-address>/admin`. If the Pi is off, devices cannot look up sites until you set the
-router's DNS back.
+```bash
+sudo pihole setpassword
+```
+
+5. **Test before you change the router**, from another computer on your network. The first command should print an
+   address and the second `0.0.0.0`:
+
+```bash
+dig @<pi-address> example.com +short
+```
+
+```bash
+dig @<pi-address> doubleclick.net +short
+```
+
+6. **Point your devices at it.** In the router's DHCP settings, set the DNS servers by hand (choose below), save, and
+   reconnect each device to Wi-Fi.
+
+### If the Pi is off
+
+| DNS 1 | DNS 2 and 3 | Pi off | Blocking while the Pi is on |
+|---|---|---|---|
+| `<pi-address>` | `94.140.14.14` and `94.140.15.15` ([AdGuard DNS](https://adguard-dns.io/en/public-dns.html)) | Sites still open, and common ads stay blocked | Devices may use a backup at any time, skipping your own lists and reports |
+| `<pi-address>` | `<pi-address>` | Nothing opens until the Pi is back | Everything goes through the Pi |
+
+The first row is the safer fallback; the lookups that use the backup are seen by AdGuard. Do not use an ordinary
+public DNS as a backup: it does not block anything. Some routers refuse an empty second server (`0.0.0.0`).
+
+To undo, set the router's DNS back to automatic (or "DNS relay").
+
+The admin page is `https://<pi-address>/admin`. The browser warns about the certificate because the Pi made its own.
+Devices set to their own DNS (Android "Private DNS", a browser's "Secure DNS") skip Pi-hole.
 
 ## Android app (optional)
 
@@ -315,7 +349,7 @@ A small native app for your phone, from anywhere:
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.
   **Find another printer** asks the Pi to search the network (AirPrint / IPP Everywhere printers only, on your local
   network), lists what it finds and adds the one you pick under a name you give it. Added printers appear in a list
-  at the top of Print; they are not shared onward.
+  at the top of Print; they are not shared onward. The Pi's user must be in the `lpadmin` group.
 - **Themes:** 30 themes in Settings (flat, clay, glass, skeuomorphic, soft and outline styles, light and dark);
   Bottle green is the default. **Match the clock to this theme** sends the colours to the Pi, which wears them
   until you turn the option off. The clock photo and time always stay light over the picture.
@@ -520,6 +554,7 @@ if the phone is on a guest or isolated network.
 | `desk_monitor.py` | Desk monitor input and brightness |
 | `kiosk.sh` | Opens Chromium full screen |
 | `remote.py`, `printing.py`, `android/` | The phone app and the service it talks to |
+| `theme.py` | Keeps the phone's theme for the clock to wear |
 | `namer.py` | Suggests file names for the app |
 | `leetcode.py` | Checks GitHub for today's LeetCode solution |
 | `cast.py` | Plays videos and the phone's mirrored screen on the Pi |
@@ -547,6 +582,10 @@ Your own settings stay on your Pi and **do not belong in a Git repository**:
   that access. The app keeps small thumbnails of pictures you have browsed in its private cache; **Forget
   this Pi** removes them. The Pi keeps its resized copies in `~/.cache/digipi/thumbs`.
 - Shares need a password. The NAS firewall allows SSH and SMB from your local network and Tailscale.
+- Printers added from the phone must be on your local network, come from the Pi's own search, and are not shared
+  onward. Theme colours sent by the phone are checked before the clock uses them.
+- Pi-hole, if installed, keeps a history of the sites each device looks up (you can turn this off in its settings).
+  Anyone with its admin password can read it. Never open ports 53, 80 or 443 on your router to the Pi.
 - The fan protocol is not authenticated: anyone on your Wi-Fi can control the fan.
 - The Google Tasks permission technically allows editing tasks; the app only changes whether one is
   completed. Calendar access is read-only. Revoke at <https://myaccount.google.com/permissions>.
