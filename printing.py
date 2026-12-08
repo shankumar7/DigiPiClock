@@ -162,8 +162,7 @@ def arguments(query):
     if 'orientation' in query:
         command += ['-o', 'orientation-requested=' + {'portrait': '3', 'landscape': '4'}[query['orientation']]]
     command += ['-o', 'print-scaling=none'] if query.get('scale') == 'actual' else ['-o', 'fit-to-page']
-    if query.get('reverse') == '1':
-        command += ['-o', 'outputorder=reverse']
+    command += ['-o', 'outputorder=reverse']  # last page first, always: the tray then holds them in reading order
     return command
 
 
@@ -296,7 +295,8 @@ def add(pid, name):
         if queue.lower() in (q.lower() for q in output(['lpstat', '-e']).split()):
             return 'A printer with that name is already added.'
         try:
-            done = run([LPADMIN, '-p', queue, '-E', '-v', uri, '-m', 'everywhere', '-D', label, '-o', 'printer-is-shared=false'],
+            done = run([LPADMIN, '-p', queue, '-E', '-v', uri, '-m', 'everywhere', '-D', label, '-o', 'printer-is-shared=false',
+                        '-o', 'outputorder-default=reverse'],
                        capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
             return 'The Pi could not add the printer.'
@@ -350,7 +350,7 @@ def selftest():
         connect = refuse
         assert status()['state'] == 'offline'
         query = {'name': '../a.pdf', 'copies': '3', 'gray': '1', 'sides': 'long', 'paper': 'A4', 'pages': '1-3,5',
-                 'per_sheet': '2', 'orientation': 'landscape', 'quality': 'high', 'reverse': '1'}
+                 'per_sheet': '2', 'orientation': 'landscape', 'quality': 'high'}
         copy = lambda source, out, length: out.write(source.read(length))
         assert submit(query, io.BytesIO(b'x'), 1, copy) == {'error': None, 'job': 'DigiPi-5'}
         line = ' '.join(sent[-1])
@@ -358,6 +358,7 @@ def selftest():
                      'number-up=2', 'orientation-requested=4', 'cupsPrintQuality=High', 'outputorder=reverse', 'fit-to-page'):
             assert part in line, part
         assert sent[-1][-2] == '--'
+        assert 'outputorder=reverse' in arguments({'reverse': '0'})  # an older app cannot turn it off
         for bad in ({'copies': '99'}, {'paper': 'A4 -o raw'}, {'pages': '1;2'}, {'pages': '0'}, {'per_sheet': '3'},
                     {'orientation': 'x'}, {'sides': 'None'}):
             try:

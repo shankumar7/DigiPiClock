@@ -14,7 +14,7 @@ systemctl enable --now cups
 uri=${1:-$(ippfind -T 8 _ipp._tcp 2>/dev/null | grep -vi "/printers/" | head -1 || true)}
 [ -n "$uri" ] || die "no printer found; switch it on, or give its address: ipp://<printer-ip>/ipp/print"
 echo "printer: $uri"
-lpadmin -p "$QUEUE" -v "$uri" -m everywhere -E -o printer-is-shared=true -o media=iso_a4_210x297mm
+lpadmin -p "$QUEUE" -v "$uri" -m everywhere -E -o printer-is-shared=true -o media=iso_a4_210x297mm -o outputorder-default=reverse
 lpadmin -d "$QUEUE"
 
 nets=$(lan_set)

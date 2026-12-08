@@ -18,7 +18,6 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -453,14 +452,6 @@ final class PrintScreen {
         choice(layout, "Pages per sheet", "per_sheet", new String[]{"1", "2", "4"}, new String[]{"1", "2", "4"}, "1");
         choice(layout, "Orientation", "orientation", new String[]{"Auto", "Portrait", "Landscape"}, new String[]{"", "portrait", "landscape"}, "");
         choice(layout, "Size", "scale", new String[]{"Fit to page", "Actual size"}, new String[]{"", "actual"}, "");
-        Switch reverse = new Switch(app);
-        reverse.setText("Last page first");
-        reverse.setTextColor(Ui.INK);
-        reverse.setTextSize(15);
-        reverse.setMinHeight(ui.dp(48));
-        reverse.setChecked(get("reverse", "0").equals("1"));
-        reverse.setOnCheckedChangeListener((v, on) -> set("reverse", on ? "1" : "0"));
-        ui.gap(layout, reverse, 12);
         ui.gap(options, layout, 4);
         describe();
         tint();
@@ -479,7 +470,7 @@ final class PrintScreen {
 
     private String query(String name) {
         StringBuilder q = new StringBuilder("name=").append(Api.encode(name)).append("&copies=").append(copies);
-        for (String key : new String[]{"gray", "sides", "paper", "media", "quality", "per_sheet", "orientation", "scale", "reverse"}) {
+        for (String key : new String[]{"gray", "sides", "paper", "media", "quality", "per_sheet", "orientation", "scale"}) {
             String value = get(key, "");
             if (!value.isEmpty()) q.append('&').append(key).append('=').append(Api.encode(value));
         }

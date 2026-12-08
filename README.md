@@ -229,7 +229,8 @@ from anywhere. It needs a printer that supports driverless (IPP Everywhere) prin
 sudo bash ~/DigiPiClock/setup/install-printing.sh
 ```
 
-Then add `ipp://<pi-address>:631/printers/DigiPi` on the device. Run it again if you reinstall the
+Then add `ipp://<pi-address>:631/printers/DigiPi` on the device.
+Pages print **last page first**, so a stack that comes out face up ends in reading order. Run it again if you reinstall the
 NAS, because the NAS installer rewrites the firewall. **Never forward port 631 on your router.**
 Anyone on your local network or tailnet can print.
 
