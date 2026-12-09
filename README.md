@@ -345,6 +345,9 @@ A small native app for your phone, from anywhere:
   open as screen-sized copies (**Save** keeps the original) and the next one is fetched ahead. Uploads and
   downloads show speed and time left, can be cancelled, carry on where they stopped after a dropped
   connection, and keep going with the screen off. A stopped upload resumes when you send the same file again.
+- **Video that survives dropouts:** the player reads through a small buffer in the app, which reconnects and carries
+  on from the same place if the connection drops, and holds off Wi-Fi power saving while playing. It streams your
+  original file: nothing is converted or kept. A connection slower than the video will still pause.
 - **Remote:** fan, TV direction pad, monitor input, brightness and volume.
 - **Print:** document preview, printer status, ink and queue, copies, colour, two-sided, paper size and
   type, quality, page ranges, pages per sheet, orientation and scaling. Only options your printer reports are shown.

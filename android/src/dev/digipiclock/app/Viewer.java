@@ -70,6 +70,8 @@ final class Viewer {
     private PdfRenderer pdf;
     private ExecutorService pdfThread;
     private VideoView video;
+    private Stream stream; // reads ahead for the player
+    private android.net.wifi.WifiManager.WifiLock awake; // no Wi-Fi power saving while a video plays
     private MediaController controls;
     private View zoomed;
     private volatile boolean closed = false;
@@ -166,6 +168,14 @@ final class Viewer {
             controls.hide(); // it lives in a window of its own
             video.stopPlayback();
             video = null;
+        }
+        if (stream != null) {
+            stream.close();
+            stream = null;
+        }
+        if (awake != null) {
+            awake.release();
+            awake = null;
         }
         if (pdfThread != null) {
             final PdfRenderer renderer = pdf;
@@ -490,7 +500,25 @@ final class Viewer {
             stage.addView(note, new FrameLayout.LayoutParams(-1, -1));
         }
         stage.addView(waiting, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
-        video.setVideoURI(Uri.parse(app.api.fileAddress(item.path)), app.api.headers());
+        video.setOnInfoListener((player, what, extra) -> { // say so when it has to wait, instead of freezing
+            if (what == android.media.MediaPlayer.MEDIA_INFO_BUFFERING_START && waiting.getParent() == null) {
+                stage.addView(waiting, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+            } else if (what == android.media.MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                stage.removeView(waiting);
+            }
+            return false;
+        });
+        video.setKeepScreenOn(!soundOnly);
+        awake = app.getApplicationContext().getSystemService(android.net.wifi.WifiManager.class)
+                .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "digipi:video");
+        awake.setReferenceCounted(false);
+        awake.acquire();
+        try {
+            stream = new Stream(app.api.fileAddress(item.path), app.api.headers());
+            video.setVideoURI(Uri.parse(stream.address()));
+        } catch (IOException noBuffer) {
+            video.setVideoURI(Uri.parse(app.api.fileAddress(item.path)), app.api.headers());
+        }
         video.requestFocus();
     }
 }
