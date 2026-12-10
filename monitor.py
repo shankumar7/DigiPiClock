@@ -170,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get('Origin') not in [f'http://{h}' for h in hosts]
                 or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
-        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv', '/api/desk', '/api/leetcode'):
+        if self.path not in ('/api/task', '/api/display', '/api/wake', '/api/power', '/api/fan', '/api/tv', '/api/desk', '/api/leetcode', '/api/ring'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
@@ -194,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = {'error': tv.send(data)}
             elif self.path == '/api/leetcode':
                 result = leetcode.screen(dismiss=True)
+            elif self.path == '/api/ring':
+                result = {'error': remote.ring()}
             elif self.path == '/api/power':
                 result = {'error': power(data['action'])}
             else:

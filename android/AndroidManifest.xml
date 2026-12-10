@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Find my phone: waits for the clock to call, only if switched on in Settings. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- For showing this phone's screen on the Pi; Android asks every time. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -62,6 +66,10 @@
         <provider android:name=".Share" android:authorities="dev.digipiclock.app.share" android:exported="false"
             android:grantUriPermissions="true" />
         <receiver android:name=".Stop" android:exported="false" />
+        <service android:name=".Find" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for the user's own Raspberry Pi to ask this phone to ring, to find it." />
+        </service>
         <service android:name=".Keep" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

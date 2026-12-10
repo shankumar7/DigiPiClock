@@ -111,6 +111,13 @@ final class Api {
         return answer(open("GET", path));
     }
 
+    /** A question the Pi answers only when it has news, up to four minutes later. */
+    JSONObject waitFor(String path) throws IOException {
+        HttpURLConnection c = open("GET", path);
+        c.setReadTimeout(300_000);
+        return answer(c);
+    }
+
     /** Returns normally on success; throws with the Pi's message otherwise. */
     JSONObject post(String path, JSONObject body) throws IOException {
         HttpURLConnection c = open("POST", path);

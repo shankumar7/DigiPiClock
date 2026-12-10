@@ -54,7 +54,10 @@ public class Nag extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         schedule(context); // the next one, whatever happens below
-        if (!"leetcode".equals(intent.getAction())) return; // boot: only the line above was needed
+        if (!"leetcode".equals(intent.getAction())) { // the phone started, or the app was updated
+            Find.sync(context);
+            return;
+        }
         final PendingResult later = goAsync();
         new Thread(() -> {
             try {

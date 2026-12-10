@@ -59,6 +59,7 @@ final class SettingsScreen {
         ui.gap(phone, ui.text("Paired with " + app.prefs.getString("address", ""), 14, Ui.SOFT, false), 6);
         ui.gap(phone, ui.button("Forget this Pi", false, () -> ui.sheet("Sign this phone out?", null, "Sign out", () -> {
             app.prefs.edit().remove("token").apply();
+            Find.sync(app);
             app.connect();
             app.files.folder = "";
             app.files.forget();
@@ -108,6 +109,13 @@ final class SettingsScreen {
             app.prefs.edit().putBoolean("leetcode", on).apply();
             Nag.schedule(app);
         });
+        toggle(card, "Let the clock ring this phone", app.prefs.getBoolean("find", false), on -> {
+            app.prefs.edit().putBoolean("find", on).apply();
+            if (on) app.askToNotify();
+            Find.sync(app);
+        });
+        ui.gap(card, ui.text("Tap Find phone on the clock and this phone rings, even on silent. Works while it is on Wi-Fi "
+                + "with Tailscale on. Uses a little battery.", 13, Ui.SOFT, false), 2);
         long kept = folderSize(app.getCacheDir());
         ui.gap(card, ui.button("Clear cached files (" + FilesScreen.size(kept) + ")", false, () -> {
             app.files.forget();

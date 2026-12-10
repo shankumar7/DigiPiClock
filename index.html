@@ -318,6 +318,7 @@
                     <div class="scenes">
                         <button class="btn" data-scene="study">Study</button>
                         <button class="btn" data-scene="sleep">Sleep</button>
+                        <button class="btn" data-ring>Find phone</button>
                     </div>
                 </div>
                 <div id="fan">
@@ -508,7 +509,13 @@
             141, 165, 170, 176, 179, 191, 198, 199, 204, 206, 213, 215, 218, 229, 231, 235, 247, 255, 256,
             277, 278, 287, 293, 295, 296, 323, 324, 327, 353, 368, 374, 377, 381, 384, 386, 393,
             404, 406, 413, 416, 423, 424, 426, 434, 443, 450, 456, 458, 459, 461, 465, 466, 468, 471, 472,
-            475, 476, 477, 478, 479, 480, 481, 482, 483, 484];
+            475, 476, 477, 478, 479, 480, 481, 482, 483, 484,
+            485, 487, 492, 498, 499, 502, 506, 507, 509, 511, 516, 519, 521, 523, 525, 542, 544, 547, 549, 551, 557, 558,
+            560, 562, 563, 564, 566, 569, 573, 574, 575, 583, 599, 600, 603, 612, 634, 640, 643, 645, 651, 658, 666, 667,
+            676, 678, 683, 684, 688, 699, 702, 704, 705, 715, 719, 724, 741, 756, 767, 772, 780, 787, 788, 791, 814, 830,
+            831, 846, 849, 851, 853, 865, 866, 867, 869, 871, 872, 896, 900, 902, 903, 905, 906, 907, 908, 910, 915, 916,
+            918, 919, 921, 923, 924, 927, 931, 932, 938, 944, 957, 961, 974, 980, 982, 984, 987, 988, 1015, 1016, 1018, 1019,
+            1022, 1036, 1037, 1039, 1040, 1041, 1043, 1044, 1050, 1051, 1057];
         let lastShown = [];
         function getWallpaperUrl() {
             let id;
@@ -1128,11 +1135,17 @@
             note.textContent = failed.length ? failed.join(' ') : SCENES[name].say;
             setTimeout(loadHome, 1500);
         }
+        async function findPhone() {
+            const note = $(`${room}-note`);
+            note.textContent = 'Calling your phone';
+            note.textContent = await command('/api/ring', {}, 15000) || 'Your phone is ringing.';
+        }
         $('rooms').addEventListener('click', e => {
             const b = e.target.closest('button');
             if (!b) return;
             armReturn();
             if (b.dataset.room) showRoom(b.dataset.room);
+            else if ('ring' in b.dataset) findPhone();
             else runScene(b.dataset.scene);
         });
 

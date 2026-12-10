@@ -324,6 +324,11 @@ A small native app for your phone, from anywhere:
   that block screen capture. YouTube's own cast button does not work: this is not a Chromecast.
 - **LeetCode reminder:** see **LeetCode reminder** below. The phone asks the Pi whether today's solution is in and
   keeps a notification up until it is; Home shows the state. Switch it off in Settings.
+- **Find my phone:** switch on **Let the clock ring this phone** in Settings, then tap **Find phone** in the clock's
+  Home view. The phone rings and vibrates at full alarm volume, even on silent, until you tap **Stop** (or for a
+  minute). It works while the phone is on Wi-Fi with Tailscale connected, keeps a quiet notification while it waits
+  and uses a little battery. If your phone closes background apps, set DigiPi's battery use to **Unrestricted**.
+  A "total silence" Do Not Disturb setting still mutes it.
 - **Share from the Pi:** send files to WhatsApp, mail or any app. They are fetched to the app's private cache
   first, only the app you choose can read them, and copies older than a day are removed when DigiPi next starts.
 - **Suggested names (optional):** after an upload, or from a file's menu, the Pi suggests a better name; you

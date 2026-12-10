@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
         if (again || !accept(getIntent())) show(prefs.getInt("start", HOME));
         settings.checkForUpdate(false);
         Nag.schedule(this);
+        Find.sync(this);
         if (!again && prefs.getBoolean("match", false)) Look.push(this);
         if (!again) opening();
     }
@@ -525,11 +526,7 @@ public class MainActivity extends Activity {
             this.what = what;
             if (Keep.moving == 0) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             Keep.began(MainActivity.this);
-            // Android itself stops asking after the second refusal
-            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
-            }
+            askToNotify();
             label = ui.text(what, 14, Ui.INK, true);
             label.setMaxLines(3);
             detail = ui.text("", 12.5f, Ui.SOFT, false);
@@ -655,6 +652,7 @@ public class MainActivity extends Activity {
             toast("Pairing…");
             work(() -> new Api(where, null).post("/pair", new JSONObject().put("code", typed)), reply -> {
                 prefs.edit().putString("address", where).putString("token", reply.getString("token")).apply();
+                Find.sync(this);
                 connect();
                 show(HOME);
             }, this::toast);
@@ -674,12 +672,17 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, request);
     }
 
-    /** Android asks the user each time before any app may see the screen. */
-    void askToMirror() {
+    /** Android itself stops asking after the second refusal. */
+    void askToNotify() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
         }
+    }
+
+    /** Android asks the user each time before any app may see the screen. */
+    void askToMirror() {
+        askToNotify();
         android.media.projection.MediaProjectionManager capture = getSystemService(android.media.projection.MediaProjectionManager.class);
         // the whole screen, not one app: only that follows you from app to app
         startActivityForResult(android.os.Build.VERSION.SDK_INT >= 34 ? capture.createScreenCaptureIntent(

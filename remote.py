@@ -34,8 +34,36 @@ SIDES = {'small': 320, 'large': 2048}  # a grid tile, or a full screen without s
 _naming = threading.Lock()
 _thumbing = threading.Semaphore(3)  # a fanless Pi: two pictures at a time
 
+RING_HOLD, RING_FRESH, RING_ANSWER = 240, 120, 10  # seconds
+_ringing = threading.Condition()
+_ring = {'count': int(time.time()), 'at': -1e9, 'heard': 0}  # the count only grows, also across restarts
+
 _status = lambda: {}
 _restart = lambda: 'Restart is not available.'
+
+
+def ring(wait=RING_ANSWER):
+    """Find my phone. None once a phone has taken the ring, else what to tell whoever tapped."""
+    with _ringing:
+        _ring['count'] += 1
+        _ring['at'] = time.monotonic()
+        mine = _ring['count']
+        _ringing.notify_all()
+        if _ringing.wait_for(lambda: _ring['heard'] >= mine, wait):
+            return None
+    return 'No phone answered. Check it is on Wi-Fi, with Tailscale on and ringing allowed in the app.'
+
+
+def await_ring(since, hold=RING_HOLD):
+    """The phone waits here for the next tap. Without `since` it only learns where the count stands."""
+    with _ringing:
+        if since is not None:
+            _ringing.wait_for(lambda: _ring['count'] != since, hold)
+        due = since is not None and _ring['count'] > since and time.monotonic() - _ring['at'] < RING_FRESH
+        if due:
+            _ring['heard'] = _ring['count']
+            _ringing.notify_all()
+        return {'count': _ring['count'], 'ring': due}
 
 
 def load(path, default):
@@ -714,6 +742,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'entries': trashed()})
         if path == '/api/cast':
             return self.reply(cast.status())
+        if path == '/api/ring':
+            return self.reply(await_ring(int(query['since']) if 'since' in query else None))
         if path == '/api/leetcode':
             return self.reply(leetcode.state())
         if path == '/api/duplicates':
@@ -880,6 +910,20 @@ def selftest():
                     return e.code, e.read()
             good = 'Bearer ' + token
             assert call('/api/files?path=usb1')[0] == 401
+            assert call('/api/ring')[0] == 401
+            start = json.loads(call('/api/ring', good)[1])
+            assert start['ring'] is False and ring(wait=0).startswith('No phone')
+            assert json.loads(call(f'/api/ring?since={start["count"]}', good)[1])['ring'] is True  # tapped while reconnecting
+            now = await_ring(None)['count']
+            assert await_ring(now, hold=0) == {'count': now, 'ring': False}
+            heard = []
+            waiting = threading.Thread(target=lambda: heard.append(await_ring(now, hold=5)))
+            waiting.start()
+            assert ring(wait=5) is None
+            waiting.join()
+            assert heard == [{'count': now + 1, 'ring': True}]
+            _ring['at'] -= RING_FRESH + 1
+            assert await_ring(now, hold=0)['ring'] is False  # an old tap never rings later
             assert b'f.txt' in call('/api/files?path=usb1', good)[1]
             assert call('/api/file?path=usb1/f.txt', good) == (200, b'hello')
 
