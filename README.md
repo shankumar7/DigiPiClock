@@ -326,7 +326,8 @@ A small native app for your phone, from anywhere:
   keeps a notification up until it is; Home shows the state. Switch it off in Settings.
 - **Find my phone:** switch on **Let the clock ring this phone** in Settings, then tap **Find phone** in the clock's
   Home view. The phone rings and vibrates at full alarm volume, even on silent, until you tap **Stop** (or for a
-  minute). It works while the phone is on Wi-Fi with Tailscale connected, keeps a quiet notification while it waits
+  minute). It works while the phone is on Wi-Fi with Tailscale connected; if you set up
+  [phone presence](#phone-presence), only while it is at home. It keeps a quiet notification while it waits
   and uses a little battery. If your phone closes background apps, set DigiPi's battery use to **Unrestricted**.
   A "total silence" Do Not Disturb setting still mutes it.
 - **Share from the Pi:** send files to WhatsApp, mail or any app. They are fetched to the app's private cache

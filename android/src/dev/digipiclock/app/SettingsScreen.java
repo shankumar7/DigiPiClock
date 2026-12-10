@@ -114,7 +114,7 @@ final class SettingsScreen {
             if (on) app.askToNotify();
             Find.sync(app);
         });
-        ui.gap(card, ui.text("Tap Find phone on the clock and this phone rings, even on silent. Works while it is on Wi-Fi "
+        ui.gap(card, ui.text("Tap Find phone on the clock and this phone rings, even on silent. Works at home, on Wi-Fi "
                 + "with Tailscale on. Uses a little battery.", 13, Ui.SOFT, false), 2);
         long kept = folderSize(app.getCacheDir());
         ui.gap(card, ui.button("Clear cached files (" + FilesScreen.size(kept) + ")", false, () -> {

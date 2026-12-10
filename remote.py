@@ -18,6 +18,7 @@ import display
 import home
 import namer
 import nastools
+import presence
 import printing
 import updater
 import tv
@@ -43,7 +44,9 @@ _restart = lambda: 'Restart is not available.'
 
 
 def ring(wait=RING_ANSWER):
-    """Find my phone. None once a phone has taken the ring, else what to tell whoever tapped."""
+    """Find my phone. None once a phone says it is ringing, else what to tell whoever tapped."""
+    if presence.state() == 'away':  # only ever at home; 'unset' means the Pi cannot tell, so it tries
+        return 'Your phone is not on the home Wi-Fi.'
     with _ringing:
         _ring['count'] += 1
         _ring['at'] = time.monotonic()
@@ -60,10 +63,15 @@ def await_ring(since, hold=RING_HOLD):
         if since is not None:
             _ringing.wait_for(lambda: _ring['count'] != since, hold)
         due = since is not None and _ring['count'] > since and time.monotonic() - _ring['at'] < RING_FRESH
-        if due:
-            _ring['heard'] = _ring['count']
-            _ringing.notify_all()
         return {'count': _ring['count'], 'ring': due}
+
+
+def heard(count):
+    """The phone's own word that it is ringing. An answer sent down a dead connection proves nothing."""
+    with _ringing:
+        _ring['heard'] = max(_ring['heard'], min(count, _ring['count']))
+        _ringing.notify_all()
+        return {'count': _ring['count']}
 
 
 def load(path, default):
@@ -743,6 +751,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/cast':
             return self.reply(cast.status())
         if path == '/api/ring':
+            if 'heard' in query:
+                return self.reply(heard(int(query['heard'])))
             return self.reply(await_ring(int(query['since']) if 'since' in query else None))
         if path == '/api/leetcode':
             return self.reply(leetcode.state())
@@ -911,19 +921,28 @@ def selftest():
             good = 'Bearer ' + token
             assert call('/api/files?path=usb1')[0] == 401
             assert call('/api/ring')[0] == 401
+            real_state, presence.state = presence.state, lambda: 'away'
+            assert 'home Wi-Fi' in ring(wait=0)
+            presence.state = lambda: 'home'
             start = json.loads(call('/api/ring', good)[1])
             assert start['ring'] is False and ring(wait=0).startswith('No phone')
             assert json.loads(call(f'/api/ring?since={start["count"]}', good)[1])['ring'] is True  # tapped while reconnecting
             now = await_ring(None)['count']
             assert await_ring(now, hold=0) == {'count': now, 'ring': False}
-            heard = []
-            waiting = threading.Thread(target=lambda: heard.append(await_ring(now, hold=5)))
-            waiting.start()
-            assert ring(wait=5) is None
-            waiting.join()
-            assert heard == [{'count': now + 1, 'ring': True}]
+
+            def phone(confirms):
+                reply = await_ring(await_ring(None)['count'], hold=5)
+                if confirms and reply['ring']:
+                    assert call(f'/api/ring?heard={reply["count"]}', good)[0] == 200
+            for confirms in (False, True):  # a dead connection takes the answer but never confirms
+                waiting = threading.Thread(target=phone, args=(confirms,))
+                waiting.start()
+                time.sleep(0.2)
+                assert (ring(wait=1) is None) is confirms
+                waiting.join()
             _ring['at'] -= RING_FRESH + 1
             assert await_ring(now, hold=0)['ring'] is False  # an old tap never rings later
+            presence.state = real_state
             assert b'f.txt' in call('/api/files?path=usb1', good)[1]
             assert call('/api/file?path=usb1/f.txt', good) == (200, b'hello')
 

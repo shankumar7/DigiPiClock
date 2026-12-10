@@ -85,11 +85,14 @@ public class Find extends Service {
                     continue;
                 }
                 SharedPreferences prefs = getSharedPreferences("digipi", Context.MODE_PRIVATE);
-                org.json.JSONObject reply = new Api(prefs.getString("address", null), prefs.getString("token", null))
-                        .waitFor(since < 0 ? "/api/ring" : "/api/ring?since=" + since);
+                Api api = new Api(prefs.getString("address", null), prefs.getString("token", null));
+                org.json.JSONObject reply = api.waitFor(since < 0 ? "/api/ring" : "/api/ring?since=" + since);
                 since = reply.getLong("count");
                 failures = 0;
-                if (alive && reply.getBoolean("ring")) main.post(this::ring);
+                if (alive && reply.getBoolean("ring")) {
+                    main.post(this::ring);
+                    api.get("/api/ring?heard=" + since); // so that the clock can truthfully say it is ringing
+                }
             } catch (InterruptedException stopped) {
                 return;
             } catch (Exception away) { // the Pi is off, out of reach or too old for this
@@ -102,10 +105,16 @@ public class Find extends Service {
         }
     }
 
+    /** Looks past Tailscale at the real networks underneath: a VPN does not always say what it runs over. */
+    @SuppressWarnings("deprecation")
     private boolean onWifi() {
         ConnectivityManager network = getSystemService(ConnectivityManager.class);
-        NetworkCapabilities now = network.getNetworkCapabilities(network.getActiveNetwork());
-        return now != null && now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI); // also true with Tailscale over Wi-Fi
+        for (android.net.Network each : network.getAllNetworks()) {
+            NetworkCapabilities is = network.getNetworkCapabilities(each);
+            if (is != null && is.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    && !is.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+        }
+        return false;
     }
 
     @SuppressWarnings("deprecation")
