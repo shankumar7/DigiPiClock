@@ -20,6 +20,10 @@ A touchscreen clock that can also be a small home NAS and a control panel for yo
 One HTML page and a few Python files: no framework, no build step, no server of its own in the cloud.
 Everything beyond the clock is **optional**. Start with the clock and add what you have.
 
+## Architecture diagram
+
+[![Architecture diagram for shankumar7/DigiPiClock](https://gitdiagram.com/shankumar7/digipiclock/diagram.png)](https://gitdiagram.com/shankumar7/digipiclock)
+
 ## Contents
 
 [Screenshots](#screenshots) · [Features](#features) · [Requirements](#requirements) · [How it works](#how-it-works) ·
