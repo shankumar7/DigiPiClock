@@ -30,7 +30,7 @@ CACHE = 600
 _lock = threading.Lock()
 _kept = {'at': 0, 'state': None}
 _forced = [0.0]
-_nag = {'at': 0, 'open': False, 'day': None}
+_nag = {'at': -EVERY, 'open': False, 'day': None}  # never shown yet: due at once, also soon after a boot
 
 
 def settings():
@@ -120,7 +120,7 @@ def screen(dismiss=False, now=None, get=fetch):
         if dismiss:
             _nag['open'] = False
         if _nag['day'] != now.date():  # a new day starts afresh
-            _nag.update(at=0, open=False, day=now.date())
+            _nag.update(at=-EVERY, open=False, day=now.date())
         elapsed = time.monotonic() - _nag['at']
         if _nag['open'] and elapsed > SHOWN:
             _nag['open'] = False
