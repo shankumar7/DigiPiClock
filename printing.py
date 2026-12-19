@@ -67,13 +67,13 @@ def printers():
     return [{'queue': q, 'name': names.get(q) or ('Printer' if q == QUEUE else re.sub('^Pi_', '', q))} for q in queues()]
 
 
-def output(command, wait=10):
+def output(command, wait=10, any_status=False):
     """The command's text, or '' if it could not run."""
     try:
         done = run(command, capture_output=True, text=True, timeout=wait, env=dict(os.environ, LC_ALL='C'))
     except (OSError, subprocess.SubprocessError):
         return ''
-    return done.stdout if done.returncode == 0 else ''
+    return done.stdout if done.returncode == 0 or any_status else ''
 
 
 def options(queue=QUEUE):
@@ -111,7 +111,8 @@ def jobs(queue=QUEUE):
 
 
 def attributes(queue=QUEUE):
-    return output(['ipptool', '-T', '5', '-tv', f'ipp://localhost/printers/{queue}', 'get-printer-attributes.test'])
+    # any_status: the laser's driver repeats an attribute, so ipptool says "failed" yet prints everything
+    return output(['ipptool', '-T', '5', '-tv', f'ipp://localhost/printers/{queue}', 'get-printer-attributes.test'], any_status=True)
 
 
 def mono(text):
@@ -358,6 +359,9 @@ def selftest():
         assert s['ink'] == [{'name': 'black', 'level': 40}] and s['mono'] is False
         replies['ipptool'] += '    color-supported (boolean) = false\n'
         assert status()['mono'] is True
+        run = lambda c, **k: subprocess.CompletedProcess(c, 1, replies['ipptool'], '')  # ipptool exits 1 but still answers
+        assert attributes() == replies['ipptool'] and output(['x']) == ''
+        run = fake
 
         def refuse(*a, **k):
             raise OSError('down')
