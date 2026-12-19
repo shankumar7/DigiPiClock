@@ -7,7 +7,8 @@ import ipaddress, os, re, socket, subprocess, sys, tempfile, threading, time
 from urllib.parse import urlparse
 
 QUEUE = 'DigiPi'  # the first printer; others are added from the phone as Pi_<name>
-EXTRA = re.compile(r'Pi_[A-Za-z0-9]{1,24}')
+EXTRA = re.compile(r'Pi_[A-Za-z0-9]{1,24}|LaserDG')  # LaserDG: the USB laser printer, set up by hand on the Pi
+FACE_DOWN = {'LaserDG'}  # its tray stacks pages printed side down, so the normal order already reads right
 LPADMIN = '/usr/sbin/lpadmin'
 SEARCH_SECONDS = 40
 FOUND_FOR = 600  # a search result can be added for this long
@@ -63,7 +64,7 @@ def printers():
             current = line.split()[1]
         elif current and line.strip().startswith('Description:'):
             names[current] = line.split(':', 1)[1].strip()
-    return [{'queue': q, 'name': names.get(q) or ('Printer' if q == QUEUE else q[3:])} for q in queues()]
+    return [{'queue': q, 'name': names.get(q) or ('Printer' if q == QUEUE else re.sub('^Pi_', '', q))} for q in queues()]
 
 
 def output(command, wait=10):
@@ -109,8 +110,17 @@ def jobs(queue=QUEUE):
     return waiting
 
 
-def ink(queue=QUEUE):
-    text = output(['ipptool', '-T', '5', '-tv', f'ipp://localhost/printers/{queue}', 'get-printer-attributes.test'])
+def attributes(queue=QUEUE):
+    return output(['ipptool', '-T', '5', '-tv', f'ipp://localhost/printers/{queue}', 'get-printer-attributes.test'])
+
+
+def mono(text):
+    """True when the printer itself says it cannot print in colour."""
+    return bool(re.search(r'color-supported \([^)]*\) = false', text))
+
+
+def ink(queue=QUEUE, text=None):
+    text = attributes(queue) if text is None else text
     names = re.search(r'marker-names \([^)]*\) = (.*)', text)
     levels = re.search(r'marker-levels \([^)]*\) = (.*)', text)
     if not names or not levels:
@@ -133,10 +143,12 @@ def status(queue=QUEUE):
         state, message = 'printing', waiting[0]['note'] or 'Printing.'
     else:
         state, message = 'ready', 'Ready to print.'
-    return {'state': state, 'message': message, 'jobs': waiting, 'options': options(queue), 'ink': ink(queue)}
+    about = attributes(queue)
+    return {'state': state, 'message': message, 'jobs': waiting, 'options': options(queue), 'ink': ink(queue, about),
+            'mono': mono(about)}
 
 
-def arguments(query):
+def arguments(query, queue=QUEUE):
     """The `lp` arguments for what the phone asked, or ValueError."""
     copies = int(query.get('copies', 1))
     if not 1 <= copies <= 20:
@@ -162,7 +174,8 @@ def arguments(query):
     if 'orientation' in query:
         command += ['-o', 'orientation-requested=' + {'portrait': '3', 'landscape': '4'}[query['orientation']]]
     command += ['-o', 'print-scaling=none'] if query.get('scale') == 'actual' else ['-o', 'fit-to-page']
-    command += ['-o', 'outputorder=reverse']  # last page first, always: the tray then holds them in reading order
+    if queue not in FACE_DOWN:
+        command += ['-o', 'outputorder=reverse']  # last page first, always: the tray then holds them in reading order
     return command
 
 
@@ -201,7 +214,7 @@ def submit(query, source, length, copy):
     with tempfile.NamedTemporaryFile(suffix=extension) as f:
         copy(source, f, length)
         f.flush()
-        command = ['lp', '-d', queue, '-t', name] + arguments(query)
+        command = ['lp', '-d', queue, '-t', name] + arguments(query, queue)
         clean = plain_jpeg(f.name) if extension in ('.jpg', '.jpeg', '.png') else None
         try:
             done = run(command + ['--', (clean or f).name], capture_output=True, text=True, timeout=60, env=dict(os.environ, LC_ALL='C'))
@@ -342,7 +355,9 @@ def selftest():
         s = status()
         assert s['state'] == 'printing' and s['message'] == 'Waiting for paper.' and s['jobs'][0]['id'] == 'DigiPi-4'
         assert s['options'] == {'paper': ['A4', '4x6'], 'media': [], 'quality': ['draft', 'normal', 'high'], 'sides': ['one', 'long']}
-        assert s['ink'] == [{'name': 'black', 'level': 40}]
+        assert s['ink'] == [{'name': 'black', 'level': 40}] and s['mono'] is False
+        replies['ipptool'] += '    color-supported (boolean) = false\n'
+        assert status()['mono'] is True
 
         def refuse(*a, **k):
             raise OSError('down')
@@ -359,6 +374,7 @@ def selftest():
             assert part in line, part
         assert sent[-1][-2] == '--'
         assert 'outputorder=reverse' in arguments({'reverse': '0'})  # an older app cannot turn it off
+        assert 'outputorder=reverse' not in arguments({}, 'LaserDG')  # a face-down tray is already in reading order
         for bad in ({'copies': '99'}, {'paper': 'A4 -o raw'}, {'pages': '1;2'}, {'pages': '0'}, {'per_sheet': '3'},
                     {'orientation': 'x'}, {'sides': 'None'}):
             try:
@@ -380,7 +396,7 @@ def selftest():
             made.append(command)
             c = command[0]
             if c == 'lpstat':
-                out = 'DigiPi\nPi_Study\nOther_Queue\n' if command[1] == '-e' else 'device for DigiPi: ipp://a.local:631/ipp/print\n'
+                out = 'DigiPi\nLaserDG\nPi_Study\nOther_Queue\n' if command[1] == '-e' else 'device for DigiPi: ipp://a.local:631/ipp/print\n'
             elif c == 'driverless':
                 out = 'ipps://Other._ipps._tcp.local/\nipp://a.local/ipp/print\nipp://bad;rm/x\n'
             elif c == 'ipptool':
@@ -390,7 +406,8 @@ def selftest():
             return subprocess.CompletedProcess(command, 0, out, '')
 
         run = second
-        assert queues() == ['DigiPi', 'Pi_Study'] and pick('Pi_Study') == 'Pi_Study' and pick(None) == 'DigiPi'
+        assert queues() == ['DigiPi', 'LaserDG', 'Pi_Study'] and pick('Pi_Study') == 'Pi_Study' and pick('LaserDG') == 'LaserDG'
+        assert pick(None) == 'DigiPi'
         for bad in ('Other_Queue', 'Pi_Gone', '-a', 'Pi_x y'):
             try:
                 pick(bad)

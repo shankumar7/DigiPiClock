@@ -42,6 +42,7 @@ final class PrintScreen {
     private TextView summary;
     private String last = ""; // the last printer answer drawn, to redraw only on change
     private boolean optionsKnown = false;
+    private boolean mono = false; // a black-and-white printer: no colour to choose, and it is always asked for grey
 
     PrintScreen(MainActivity app) {
         this.app = app;
@@ -102,6 +103,7 @@ final class PrintScreen {
             jobs(p.getJSONArray("jobs"));
             if (!optionsKnown) {
                 optionsKnown = true;
+                mono = p.optBoolean("mono");
                 options(p.getJSONObject("options"));
             }
         }, why -> {
@@ -112,6 +114,7 @@ final class PrintScreen {
             last = "";
             if (!optionsKnown) {
                 optionsKnown = true;
+                mono = false;
                 try {
                     options(new JSONObject());
                 } catch (org.json.JSONException impossible) {
@@ -424,7 +427,7 @@ final class PrintScreen {
         more.setContentDescription("One copy more");
         main.addView(ui.text("Copies", 13, Ui.SOFT, true));
         ui.gap(main, ui.row(less, count, more), 8);
-        choice(main, "Colour", "gray", new String[]{"Colour", "Black and white"}, new String[]{"0", "1"}, "0");
+        if (!mono) choice(main, "Colour", "gray", new String[]{"Colour", "Black and white"}, new String[]{"0", "1"}, "0");
         offered(main, "Two-sided", "sides", has, new String[][]{{"one", "Off"}, {"long", "Long edge"}, {"short", "Short edge"}}, "one");
         offered(main, "Paper size", "paper", has, new String[][]{{"A4", "A4"}, {"A5", "A5"}, {"Letter", "Letter"}, {"Legal", "Legal"}, {"4x6", "4×6"}, {"5x7", "5×7"}}, "A4");
         offered(main, "Paper type", "media", has, new String[][]{{"plain", "Plain"}, {"glossy", "Glossy photo"}, {"matte", "Matte"}}, "plain");
@@ -462,7 +465,7 @@ final class PrintScreen {
         if (summary == null) return;
         String sides = get("sides", "one");
         summary.setText(copies + (copies == 1 ? " copy" : " copies")
-                + " · " + (get("gray", "0").equals("1") ? "black and white" : "colour")
+                + " · " + (mono || get("gray", "0").equals("1") ? "black and white" : "colour")
                 + " · " + get("paper", "A4")
                 + (sides.equals("one") ? "" : " · two-sided")
                 + (pages.isEmpty() ? "" : " · pages " + pages));
@@ -471,7 +474,7 @@ final class PrintScreen {
     private String query(String name) {
         StringBuilder q = new StringBuilder("name=").append(Api.encode(name)).append("&copies=").append(copies);
         for (String key : new String[]{"gray", "sides", "paper", "media", "quality", "per_sheet", "orientation", "scale"}) {
-            String value = get(key, "");
+            String value = mono && key.equals("gray") ? "1" : get(key, "");
             if (!value.isEmpty()) q.append('&').append(key).append('=').append(Api.encode(value));
         }
         if (!chosen().isEmpty()) q.append("&queue=").append(Api.encode(chosen()));
