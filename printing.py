@@ -359,6 +359,8 @@ def selftest():
         assert s['ink'] == [{'name': 'black', 'level': 40}] and s['mono'] is False
         replies['ipptool'] += '    color-supported (boolean) = false\n'
         assert status()['mono'] is True
+        replies['lpoptions'] = 'PageSize/Media Size: *A4 A5\nDuplex/Duplex: *None DuplexNoTumble DuplexTumble\n'
+        assert options('LaserDG')['sides'] == ['one', 'long', 'short']  # the Brother's own list, as the real queue gives it
         run = lambda c, **k: subprocess.CompletedProcess(c, 1, replies['ipptool'], '')  # ipptool exits 1 but still answers
         assert attributes() == replies['ipptool'] and output(['x']) == ''
         run = fake
