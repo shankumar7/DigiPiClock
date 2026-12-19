@@ -83,7 +83,7 @@ final class Ui {
     }
 
     // Shape scale: controls are round, panels 20, pictures 12.
-    static final int PANEL = 20;
+    static final int PANEL = 14;
 
     /** A surface with an edge that suits the style: a fine brass line, glass rim, bevel or heavy outline. */
     GradientDrawable framed(int color, float radius) {
@@ -105,7 +105,7 @@ final class Ui {
                 d.setStroke(dp(2f), LINE);
                 break;
             default:
-                d.setStroke(Math.max(1, dp(.7f)), HAIR);
+                d.setStroke(Math.max(1, dp(.5f)), (LINE & 0x00FFFFFF) | 0x99000000);
         }
         return d;
     }
@@ -113,7 +113,8 @@ final class Ui {
     /** Headings and large numbers are set in a serif. */
     TextView serif(String value, float size) {
         TextView t = text(value, size, INK, false);
-        t.setTypeface(Typeface.SERIF);
+        t.setTypeface(Typeface.create(size >= 30 ? "sans-serif-light" : "sans-serif-medium", Typeface.NORMAL));
+        t.setLetterSpacing(size >= 30 ? -.02f : 0f);
         return t;
     }
 
@@ -152,11 +153,11 @@ final class Ui {
     TextView button(String label, boolean primary, Runnable action) {
         TextView b = text(label, 15, primary ? ON_ACCENT : INK, true);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(52));
+        b.setMinHeight(dp(48));
         b.setPadding(dp(10), dp(8), dp(10), dp(8));
-        b.setBackground(pressable(primary ? ACCENT : RAISE, 26));
+        b.setBackground(pressable(primary ? ACCENT : RAISE, 12));
         tap(b, action);
-        return lift(b, 3);
+        return lift(b, 0);
     }
 
     LinearLayout column() {
@@ -169,13 +170,14 @@ final class Ui {
         LinearLayout box = column();
         box.setPadding(dp(18), dp(18), dp(18), dp(18));
         box.setBackground(framed(SURFACE, PANEL));
-        return lift(box, 4);
+        return lift(box, 0);
     }
 
-    /** The name of a group of things. */
+    /** The name of a group of things: small, quiet capitals. */
     TextView label(String value) {
-        TextView t = serif(value, 19);
-        t.setPadding(dp(6), dp(18), dp(6), dp(6));
+        TextView t = text(value.toUpperCase(java.util.Locale.ROOT), 12, SOFT, true);
+        t.setLetterSpacing(.1f);
+        t.setPadding(dp(6), dp(26), dp(6), dp(8));
         t.setAccessibilityHeading(true);
         return t;
     }
@@ -215,7 +217,7 @@ final class Ui {
         LinearLayout box = column();
         box.setBackground(framed(SURFACE, PANEL));
         box.setClipToOutline(true);
-        return lift(box, 4);
+        return lift(box, 0);
     }
 
     <T extends View> T into(LinearLayout group, T row) {
@@ -320,10 +322,10 @@ final class Ui {
     /** One choice out of a few, with a highlight that slides to it. */
     View segments(String[] labels, int selected, IntConsumer chosen) {
         FrameLayout box = new FrameLayout(context);
-        box.setBackground(shape(RAISE, 24));
+        box.setBackground(shape(RAISE, 14));
         box.setPadding(dp(4), dp(4), dp(4), dp(4));
         View pill = new View(context);
-        pill.setBackground(shape(ACCENT, 20));
+        pill.setBackground(shape(ACCENT, 10));
         box.addView(pill, new FrameLayout.LayoutParams(0, dp(40)));
         LinearLayout line = new LinearLayout(context);
         TextView[] items = new TextView[labels.length];

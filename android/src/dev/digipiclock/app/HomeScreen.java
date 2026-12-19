@@ -29,7 +29,7 @@ final class HomeScreen {
         time.setFormat24Hour("HH:mm");
         time.setTextSize(80);
         time.setTextColor(Ui.INK);
-        time.setTypeface(Typeface.create("serif", Typeface.NORMAL));
+        time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         time.setIncludeFontPadding(false);
         hero.addView(time);
         TextClock date = new TextClock(app);

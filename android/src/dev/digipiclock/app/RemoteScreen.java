@@ -160,7 +160,7 @@ final class RemoteScreen {
         TextView ok = ui.button("OK", true, () -> app.command("/api/tv", "key", "DPAD_CENTER"));
         ok.setTextSize(18);
         ok.setBackground(ui.pressable(Ui.ACCENT, 48));
-        ok.setTypeface(android.graphics.Typeface.SERIF);
+        ok.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         pad.addView(ok, new FrameLayout.LayoutParams(ui.dp(96), ui.dp(96), Gravity.CENTER));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ui.dp(256), ui.dp(256));
         p.gravity = Gravity.CENTER_HORIZONTAL;
