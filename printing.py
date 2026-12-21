@@ -154,9 +154,7 @@ def arguments(query, queue=QUEUE):
     copies = int(query.get('copies', 1))
     if not 1 <= copies <= 20:
         raise ValueError(copies)
-    command = ['-n', str(copies)]
-    if copies > 1:
-        command += ['-o', 'collate=true']
+    command = []  # copies are the same file listed n times (see submit): the queue's own collate/copies handling is not trusted
     if query.get('gray') == '1':
         command += ['-o', 'print-color-mode=monochrome']
     for name, (key, table) in CHOICES.items():
@@ -218,7 +216,8 @@ def submit(query, source, length, copy):
         command = ['lp', '-d', queue, '-t', name] + arguments(query, queue)
         clean = plain_jpeg(f.name) if extension in ('.jpg', '.jpeg', '.png') else None
         try:
-            done = run(command + ['--', (clean or f).name], capture_output=True, text=True, timeout=60, env=dict(os.environ, LC_ALL='C'))
+            # One job holding the whole file n times prints it complete n times; -n n printed each page n times on these queues.
+            done = run(command + ['--'] + [(clean or f).name] * int(query.get('copies', 1)), capture_output=True, text=True, timeout=60, env=dict(os.environ, LC_ALL='C'))
         except (OSError, subprocess.SubprocessError):
             return {'error': 'Printing is not set up on the Pi.'}
     if clean:
@@ -375,10 +374,10 @@ def selftest():
         copy = lambda source, out, length: out.write(source.read(length))
         assert submit(query, io.BytesIO(b'x'), 1, copy) == {'error': None, 'job': 'DigiPi-5'}
         line = ' '.join(sent[-1])
-        for part in ('-t a.pdf', '-n 3', 'collate=true', 'monochrome', 'Duplex=DuplexNoTumble', 'PageSize=A4', '-P 1-3,5',
+        for part in ('-t a.pdf', 'monochrome', 'Duplex=DuplexNoTumble', 'PageSize=A4', '-P 1-3,5',
                      'number-up=2', 'orientation-requested=4', 'cupsPrintQuality=High', 'outputorder=reverse', 'fit-to-page'):
             assert part in line, part
-        assert sent[-1][-2] == '--'
+        assert sent[-1][-4] == '--' and len(set(sent[-1][-3:])) == 1 and '-n' not in sent[-1]  # the file three times, no -n
         assert 'outputorder=reverse' in arguments({'reverse': '0'})  # an older app cannot turn it off
         assert 'outputorder=reverse' not in arguments({}, 'LaserDG')  # a face-down tray is already in reading order
         for bad in ({'copies': '99'}, {'paper': 'A4 -o raw'}, {'pages': '1;2'}, {'pages': '0'}, {'per_sheet': '3'},
